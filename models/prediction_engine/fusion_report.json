@@ -1,0 +1,736 @@
+{
+  "engine_version": "1.0.0",
+  "engine_name": "SmartBS Prediction Engine",
+  "generated_at_utc": "2026-12-14T18:30:46Z",
+  "series": {
+    "symbol": "BTCUSDT",
+    "timeframe": "15m",
+    "rows": 243744,
+    "first_open_time_utc": "2019-12-31T00:00:00Z",
+    "last_open_time_utc": "2026-12-12T23:45:00Z"
+  },
+  "label": {
+    "formula": "r_h(t) = (close[t+h] - close[t]) / ATR[t]",
+    "band": 0.5,
+    "horizons": [
+      1,
+      4,
+      8
+    ]
+  },
+  "costs": {
+    "round_trip": 0.0011,
+    "spread_bps": 1.0,
+    "commission_bps": 4.0,
+    "slippage_bps": 1.0,
+    "funding_rate": 0.0001
+  },
+  "splits": {
+    "purged_train": 8,
+    "purged_validation": 8,
+    "validation_rows": 36471,
+    "test_rows": 36480,
+    "weights_fit_on": "earlier validation slice",
+    "hurdle_fit_on": "later validation slice"
+  },
+  "kept_regimes": [
+    "drift",
+    "quiet",
+    "selloff"
+  ],
+  "horizons": [
+    {
+      "horizon": 1,
+      "fit_rows": 25528,
+      "select_rows": 10942,
+      "residual_std": 0.7030151873866175,
+      "penalty": 0.1,
+      "hurdle": null,
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.0028423294529860217
+        },
+        {
+          "name": "g_down",
+          "weight": -0.0009010276123354888
+        },
+        {
+          "name": "g_up",
+          "weight": -0.0031505562738556193
+        },
+        {
+          "name": "c_down",
+          "weight": -0.0033316276748181057
+        },
+        {
+          "name": "c_up",
+          "weight": 0.002562578810621631
+        },
+        {
+          "name": "r_mean",
+          "weight": -0.004625529554518853
+        },
+        {
+          "name": "trend_edge",
+          "weight": -0.00223683756099828
+        },
+        {
+          "name": "p_drift",
+          "weight": 0.00398250013803232
+        },
+        {
+          "name": "p_quiet",
+          "weight": 0.0006233700963540936
+        },
+        {
+          "name": "p_selloff",
+          "weight": 0.0016002442586707127
+        },
+        {
+          "name": "g_edge_x_drift",
+          "weight": 0.0051274765944449045
+        },
+        {
+          "name": "g_edge_x_quiet",
+          "weight": 0.005807975251302882
+        },
+        {
+          "name": "g_edge_x_selloff",
+          "weight": -0.0027810760804743897
+        },
+        {
+          "name": "c_edge_x_drift",
+          "weight": 0.0004044844988542514
+        },
+        {
+          "name": "c_edge_x_quiet",
+          "weight": 0.004611551929181282
+        },
+        {
+          "name": "c_edge_x_selloff",
+          "weight": 0.001914701229253771
+        },
+        {
+          "name": "r_mean_x_drift",
+          "weight": 0.00959617849422701
+        },
+        {
+          "name": "r_mean_x_quiet",
+          "weight": 0.009355802766197697
+        },
+        {
+          "name": "r_mean_x_selloff",
+          "weight": 0.0011955456254087956
+        },
+        {
+          "name": "trend_edge_x_drift",
+          "weight": 0.0009831051196986678
+        },
+        {
+          "name": "trend_edge_x_quiet",
+          "weight": 0.003910417650805317
+        },
+        {
+          "name": "trend_edge_x_selloff",
+          "weight": -0.0022161086000936853
+        }
+      ],
+      "models": [
+        {
+          "decisions": 36480,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "ensemble",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 0.5024453083428755,
+            "correlation": 0.0051113845648047065,
+            "log_loss": 0.934618056891518,
+            "brier": 0.5488828005833455,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 36480,
+          "trades": 1,
+          "hit_rate": 0.0,
+          "gross_sum": -0.003944495518271745,
+          "net_sum": -0.005044495518271745,
+          "net_mean": -1.3828112714560706e-07,
+          "model": "gaussian",
+          "hurdle": 0.5,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 0.5023705856562941,
+            "correlation": 0.0022600466914910163,
+            "log_loss": 0.9345387382766884,
+            "brier": 0.5488279195610978,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 36480,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "tcn_classification",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 0.5023742955818769,
+            "correlation": 0.005873564662268468,
+            "log_loss": 0.9345198383596204,
+            "brier": 0.5488278893652893,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 36480,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "tcn_return",
+          "hurdle": null,
+          "penalty": 1.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 0.502641925862996,
+            "correlation": 0.00097490138081641,
+            "log_loss": 0.9346497456032284,
+            "brier": 0.5488808661428968,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 36480,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "trend",
+          "hurdle": null,
+          "penalty": 10.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 0.5026170091309142,
+            "correlation": -0.00403125280690646,
+            "log_loss": 0.9346365190137035,
+            "brier": 0.5488751677406469,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 36480,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "regime",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 0.502652341411743,
+            "correlation": -0.009079009075692031,
+            "log_loss": 0.9346713828513766,
+            "brier": 0.5488926824049017,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 36480,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "flat",
+          "hurdle": null,
+          "penalty": null,
+          "prediction": null
+        }
+      ]
+    },
+    {
+      "horizon": 4,
+      "fit_rows": 25525,
+      "select_rows": 10942,
+      "residual_std": 1.4206048884141393,
+      "penalty": 1.0,
+      "hurdle": 0.5,
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.010913640829551263
+        },
+        {
+          "name": "g_down",
+          "weight": 0.007332953560593999
+        },
+        {
+          "name": "g_up",
+          "weight": 0.003734571201949279
+        },
+        {
+          "name": "c_down",
+          "weight": -0.0018168173187602596
+        },
+        {
+          "name": "c_up",
+          "weight": -0.0017745311451640951
+        },
+        {
+          "name": "r_mean",
+          "weight": -0.002692283434201959
+        },
+        {
+          "name": "trend_edge",
+          "weight": 0.00035356650528562636
+        },
+        {
+          "name": "p_drift",
+          "weight": 0.004050985708845806
+        },
+        {
+          "name": "p_quiet",
+          "weight": -0.004902969304502969
+        },
+        {
+          "name": "p_selloff",
+          "weight": 0.006248159054548426
+        },
+        {
+          "name": "g_edge_x_drift",
+          "weight": 0.006399150158499825
+        },
+        {
+          "name": "g_edge_x_quiet",
+          "weight": -0.0014459072077003402
+        },
+        {
+          "name": "g_edge_x_selloff",
+          "weight": -0.004889726628393221
+        },
+        {
+          "name": "c_edge_x_drift",
+          "weight": 0.009372144687163733
+        },
+        {
+          "name": "c_edge_x_quiet",
+          "weight": -0.005251828937308946
+        },
+        {
+          "name": "c_edge_x_selloff",
+          "weight": 0.00019910427825296429
+        },
+        {
+          "name": "r_mean_x_drift",
+          "weight": 0.014939435843963065
+        },
+        {
+          "name": "r_mean_x_quiet",
+          "weight": -0.003868226524657554
+        },
+        {
+          "name": "r_mean_x_selloff",
+          "weight": -0.005175852852749395
+        },
+        {
+          "name": "trend_edge_x_drift",
+          "weight": 0.0022958570634556874
+        },
+        {
+          "name": "trend_edge_x_quiet",
+          "weight": 0.0012482212102090976
+        },
+        {
+          "name": "trend_edge_x_selloff",
+          "weight": -0.0023222500694593845
+        }
+      ],
+      "models": [
+        {
+          "decisions": 9120,
+          "trades": 89,
+          "hit_rate": 0.5280898876404494,
+          "gross_sum": -0.12470658441798481,
+          "net_sum": -0.22400658441798482,
+          "net_mean": -2.456212548442816e-05,
+          "model": "ensemble",
+          "hurdle": 0.5,
+          "penalty": 1.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.0236709129165946,
+            "correlation": -0.012860791459487398,
+            "log_loss": 1.1151583151574167,
+            "brier": 0.6771076251193345,
+            "balanced_accuracy": 0.325353961984655
+          }
+        },
+        {
+          "decisions": 9120,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "gaussian",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.02320467115618,
+            "correlation": -0.01838751128340403,
+            "log_loss": 1.1148816107792872,
+            "brier": 0.6768916812488679,
+            "balanced_accuracy": 0.3324754613105156
+          }
+        },
+        {
+          "decisions": 9120,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "tcn_classification",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.022989581406144,
+            "correlation": 0.009583940797801739,
+            "log_loss": 1.114769480424549,
+            "brier": 0.6768108855861137,
+            "balanced_accuracy": 0.3343006006148459
+          }
+        },
+        {
+          "decisions": 9120,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "tcn_return",
+          "hurdle": null,
+          "penalty": 10.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.0230764053505825,
+            "correlation": 0.0037342822803534278,
+            "log_loss": 1.11481851463635,
+            "brier": 0.6768452196510708,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 9120,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "trend",
+          "hurdle": null,
+          "penalty": 10.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.0230796859408409,
+            "correlation": -0.004841664178629357,
+            "log_loss": 1.1148200381885731,
+            "brier": 0.6768463251723194,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 9120,
+          "trades": 23,
+          "hit_rate": 0.4782608695652174,
+          "gross_sum": 0.07666792239849074,
+          "net_sum": 0.05116792239849073,
+          "net_mean": 5.610517806852054e-06,
+          "model": "regime",
+          "hurdle": 0.5,
+          "penalty": 1.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.023291208545048,
+            "correlation": -0.007011017920491637,
+            "log_loss": 1.1149401652190851,
+            "brier": 0.6769369155411042,
+            "balanced_accuracy": 0.3293825773568267
+          }
+        },
+        {
+          "decisions": 9120,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "flat",
+          "hurdle": null,
+          "penalty": null,
+          "prediction": null
+        }
+      ]
+    },
+    {
+      "horizon": 8,
+      "fit_rows": 25521,
+      "select_rows": 10942,
+      "residual_std": 2.0756200261050157,
+      "penalty": 0.1,
+      "hurdle": null,
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.024756274876723782
+        },
+        {
+          "name": "g_down",
+          "weight": 0.014706168764529251
+        },
+        {
+          "name": "g_up",
+          "weight": 0.012677409941309658
+        },
+        {
+          "name": "c_down",
+          "weight": -0.010858336309934082
+        },
+        {
+          "name": "c_up",
+          "weight": -0.0037772103060527717
+        },
+        {
+          "name": "r_mean",
+          "weight": -0.04292067770777081
+        },
+        {
+          "name": "trend_edge",
+          "weight": 0.006910078663894878
+        },
+        {
+          "name": "p_drift",
+          "weight": 0.029708340709521906
+        },
+        {
+          "name": "p_quiet",
+          "weight": -0.009228670001582263
+        },
+        {
+          "name": "p_selloff",
+          "weight": 0.013933748225090102
+        },
+        {
+          "name": "g_edge_x_drift",
+          "weight": 0.012150852111835236
+        },
+        {
+          "name": "g_edge_x_quiet",
+          "weight": 0.0097152557304102
+        },
+        {
+          "name": "g_edge_x_selloff",
+          "weight": -0.02545563477795185
+        },
+        {
+          "name": "c_edge_x_drift",
+          "weight": 0.0174503226006058
+        },
+        {
+          "name": "c_edge_x_quiet",
+          "weight": -0.021481239090407864
+        },
+        {
+          "name": "c_edge_x_selloff",
+          "weight": -0.0141426436905906
+        },
+        {
+          "name": "r_mean_x_drift",
+          "weight": 0.04338685315735023
+        },
+        {
+          "name": "r_mean_x_quiet",
+          "weight": 0.004478206407990715
+        },
+        {
+          "name": "r_mean_x_selloff",
+          "weight": 0.005130309646543611
+        },
+        {
+          "name": "trend_edge_x_drift",
+          "weight": 0.010405788964937728
+        },
+        {
+          "name": "trend_edge_x_quiet",
+          "weight": -0.017127703015072552
+        },
+        {
+          "name": "trend_edge_x_selloff",
+          "weight": -0.013856557194016282
+        }
+      ],
+      "models": [
+        {
+          "decisions": 4560,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "ensemble",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.482054569244075,
+            "correlation": -0.009751095786500191,
+            "log_loss": 1.106893938012561,
+            "brier": 0.6697359797693967,
+            "balanced_accuracy": 0.32726026774855466
+          }
+        },
+        {
+          "decisions": 4560,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "gaussian",
+          "hurdle": null,
+          "penalty": 1.0,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.4799240397066742,
+            "correlation": -0.009492723634706348,
+            "log_loss": 1.1061617009198998,
+            "brier": 0.669104633093455,
+            "balanced_accuracy": 0.33345658160497654
+          }
+        },
+        {
+          "decisions": 4560,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "tcn_classification",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.4800070634625535,
+            "correlation": 0.004524906218187674,
+            "log_loss": 1.1061810424513256,
+            "brier": 0.6691205560520653,
+            "balanced_accuracy": 0.3333333333333333
+          }
+        },
+        {
+          "decisions": 4560,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "tcn_return",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.4800688362702021,
+            "correlation": -0.013568731338042218,
+            "log_loss": 1.1062081547657143,
+            "brier": 0.6691434685014699,
+            "balanced_accuracy": 0.3345704749576255
+          }
+        },
+        {
+          "decisions": 4560,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "trend",
+          "hurdle": null,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.479815255279757,
+            "correlation": 0.005963797318993618,
+            "log_loss": 1.1061234421050647,
+            "brier": 0.669074063554775,
+            "balanced_accuracy": 0.3331578459373758
+          }
+        },
+        {
+          "decisions": 4560,
+          "trades": 130,
+          "hit_rate": 0.45384615384615384,
+          "gross_sum": -0.21750495356675306,
+          "net_sum": -0.3633049535667531,
+          "net_mean": -7.967213894007743e-05,
+          "model": "regime",
+          "hurdle": 0.5,
+          "penalty": 0.1,
+          "prediction": {
+            "rows": 36480,
+            "mae": 1.4809341961482871,
+            "correlation": -0.005215546963739451,
+            "log_loss": 1.1065826650071033,
+            "brier": 0.6694553593184894,
+            "balanced_accuracy": 0.32317402477887186
+          }
+        },
+        {
+          "decisions": 4560,
+          "trades": 0,
+          "hit_rate": null,
+          "gross_sum": 0.0,
+          "net_sum": 0.0,
+          "net_mean": 0.0,
+          "model": "flat",
+          "hurdle": null,
+          "penalty": null,
+          "prediction": null
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "totals": {
+      "ensemble": -0.22400658441798482,
+      "gaussian": -0.005044495518271745,
+      "tcn_classification": 0.0,
+      "tcn_return": 0.0,
+      "trend": 0.0,
+      "regime": -0.31213703116826236,
+      "flat": 0.0
+    },
+    "best_baseline": "tcn_classification",
+    "best_net_sum": 0.0,
+    "ensemble_net_sum": -0.22400658441798482,
+    "passed": false
+  }
+}

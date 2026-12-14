@@ -1,0 +1,22 @@
+{
+  "sequence_length": 64,
+  "channels": 32,
+  "kernel_size": 3,
+  "dilations": [1, 2, 4, 8],
+  "dropout": 0.1,
+  "horizons": [1, 4, 8],
+  "band": 0.5,
+  "train_fraction": 0.7,
+  "validation_fraction": 0.15,
+  "batch_size": 256,
+  "max_epochs": 30,
+  "patience": 5,
+  "min_delta": 0.0,
+  "learning_rate": 0.001,
+  "weight_decay": 0.0001,
+  "grad_clip": 1.0,
+  "seed": 7,
+  "device": "cpu",
+  "classes": ["down", "sideways", "up"],
+  "tcn_version": "1.0.0"
+}

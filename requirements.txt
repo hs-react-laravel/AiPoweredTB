@@ -3,3 +3,4 @@ pandas>=2.2
 pyarrow>=14
 pytest>=7
 hmmlearn>=0.3.2
+torch>=2.2
