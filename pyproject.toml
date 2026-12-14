@@ -1,0 +1,16 @@
+[project]
+name = "aipoweredtb"
+version = "0.1.0"
+description = "BTCUSDT market-data infrastructure: ingestion, validation, and a point-in-time Parquet store."
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.2",
+    "pyarrow>=14",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
