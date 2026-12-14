@@ -1,7 +1,7 @@
 [project]
 name = "aipoweredtb"
 version = "0.1.0"
-description = "BTCUSDT market-data infrastructure: ingestion, validation, and a point-in-time Parquet store."
+description = "BTCUSDT research stack: closed-candle storage and a point-in-time feature pipeline."
 requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.2",
