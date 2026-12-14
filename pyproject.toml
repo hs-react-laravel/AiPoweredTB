@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "BTCUSDT research stack: closed-candle storage, point-in-time features, and an event-driven backtester."
 requires-python = ">=3.10"
 dependencies = [
+    "lightgbm>=4.1",
     "pandas>=2.2",
     "pyarrow>=14",
 ]
