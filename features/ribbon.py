@@ -132,9 +132,16 @@ def ribbon_envelope(emas: Sequence[float], d_strength: int, t_strength: int) -> 
     return "overlap"
 
 
-def _direction_stack(values: Sequence[float]) -> tuple[str, int]:
-    """Fast-to-slow prefix. Bullish means each longer average sits below the shorter one."""
+def direction_stack(values: Sequence[float]) -> tuple[str, int]:
+    """Fast-to-slow prefix depth. Bullish means each longer average sits below the shorter one.
 
+    A tie in prefix length is bullish. Depth 12 is a full stack.
+    """
+
+    return _direction_stack(values)
+
+
+def _direction_stack(values: Sequence[float]) -> tuple[str, int]:
     bull = _prefix(values, descending=True)
     bear = _prefix(values, descending=False)
     if bull >= bear:

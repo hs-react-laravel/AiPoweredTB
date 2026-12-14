@@ -1,7 +1,7 @@
 [project]
 name = "aipoweredtb"
 version = "0.1.0"
-description = "BTCUSDT research stack: closed-candle storage and a point-in-time feature pipeline."
+description = "BTCUSDT research stack: closed-candle storage, point-in-time features, and an event-driven backtester."
 requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.2",
