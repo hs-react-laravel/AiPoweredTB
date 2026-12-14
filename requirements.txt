@@ -2,3 +2,4 @@ lightgbm>=4.1
 pandas>=2.2
 pyarrow>=14
 pytest>=7
+hmmlearn>=0.3.2

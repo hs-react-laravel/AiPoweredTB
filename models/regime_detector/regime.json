@@ -1,0 +1,99 @@
+{
+  "regime_version": "1.0.0",
+  "feature_spec_version": "1.0.0",
+  "feature_params": {
+    "ema_length": 20,
+    "rsi_length": 14,
+    "macd_fast": 12,
+    "macd_slow": 26,
+    "macd_signal": 9,
+    "atr_length": 14,
+    "volume_window": 20,
+    "vol_window": 20,
+    "momentum_length": 10,
+    "swing_left": 3,
+    "swing_right": 3,
+    "norm_window": 96
+  },
+  "regime_params": {
+    "trend_horizon": 16,
+    "states": [
+      3,
+      4
+    ],
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "trend_quantile": 0.3333333333333333,
+    "vol_quantile": 0.8,
+    "n_restarts": 3,
+    "n_iter": 40,
+    "tolerance": 0.01,
+    "min_covar": 0.001,
+    "n_estimators": 200,
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_child_samples": 80,
+    "early_stopping_rounds": 30,
+    "seed": 7
+  },
+  "observation_columns": [
+    "log_return",
+    "realized_vol",
+    "trend_strength",
+    "volume_behavior"
+  ],
+  "observation_formulas": {
+    "log_return": "log(close[t] / close[t-1])",
+    "realized_vol": "sample std (ddof=1) of log close-to-close returns over vol_window bars",
+    "trend_strength": "log(close[t] / close[t-h]) / (realized_vol[t] * sqrt(h)); h is trend_horizon and the window ends at t",
+    "volume_behavior": "log(volume / SMA(volume, volume_window))"
+  },
+  "center": [
+    1.4193699002188096e-05,
+    0.002834060365087865,
+    0.03564498640218444,
+    -0.17905357967157354
+  ],
+  "scale": [
+    0.0036519678829700325,
+    0.0023191024334803067,
+    0.8981316116635776,
+    0.6250018661581236
+  ],
+  "trend_low": -0.34383165456043135,
+  "trend_high": 0.4045444656830746,
+  "vol_cut": 0.0038154537430939842,
+  "selected_states": 4,
+  "class_names": [
+    "downtrend",
+    "range",
+    "uptrend",
+    "volatile"
+  ],
+  "classifier_best_iteration": 183,
+  "models": [
+    {
+      "states": 3,
+      "names": [
+        "uptrend",
+        "quiet",
+        "selloff"
+      ],
+      "log_likelihood": -707696.0015122412,
+      "bic": 1415994.3556978377,
+      "converged": true
+    },
+    {
+      "states": 4,
+      "names": [
+        "selloff",
+        "drift",
+        "uptrend",
+        "quiet"
+      ],
+      "log_likelihood": -656313.3222752891,
+      "bic": 1313481.9853467427,
+      "converged": true
+    }
+  ]
+}
