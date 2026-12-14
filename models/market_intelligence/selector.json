@@ -1,0 +1,105 @@
+{
+  "intelligence": "SmartBS Market Intelligence v1",
+  "selector_version": "1.0.0",
+  "selector_params": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.8,
+    "min_family_mass": 0.5,
+    "min_stretch": 0.25,
+    "utility_horizon": 16,
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "policy": "fixed",
+    "n_estimators": 200,
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_child_samples": 80,
+    "early_stopping_rounds": 30,
+    "seed": 7
+  },
+  "state_names": [
+    "selloff",
+    "drift",
+    "uptrend",
+    "quiet"
+  ],
+  "trend_low": -0.34383165456043135,
+  "trend_high": 0.4045444656830746,
+  "vol_cut": 0.0038154537430939842,
+  "classifier_best_iteration": 200,
+  "families": [
+    "trend",
+    "reversion",
+    "flat"
+  ],
+  "learned_features": [
+    "confidence",
+    "uncertainty",
+    "p_state_0",
+    "p_state_1",
+    "p_state_2",
+    "p_state_3",
+    "p_bearish",
+    "p_neutral",
+    "p_bullish",
+    "trend_model_strength",
+    "trend_model_present"
+  ],
+  "excluded_features": [
+    "trend_strength",
+    "realized_vol",
+    "log_return",
+    "future_return",
+    "utility"
+  ],
+  "eligibility": {
+    "uptrend": [
+      "flat",
+      "trend"
+    ],
+    "downtrend": [
+      "flat",
+      "trend"
+    ],
+    "rally": [
+      "flat",
+      "trend"
+    ],
+    "selloff": [
+      "flat",
+      "trend"
+    ],
+    "quiet": [
+      "flat",
+      "reversion"
+    ],
+    "range": [
+      "flat",
+      "reversion"
+    ],
+    "drift": [
+      "flat",
+      "reversion"
+    ],
+    "fade": [
+      "flat",
+      "reversion"
+    ],
+    "volatile": [
+      "flat"
+    ]
+  },
+  "direction": {
+    "uptrend": "long",
+    "rally": "long",
+    "downtrend": "short",
+    "selloff": "short"
+  },
+  "rule_family": {
+    "uptrend": "trend",
+    "downtrend": "trend",
+    "range": "reversion",
+    "volatile": "flat"
+  },
+  "routing_uses_future_trade_outcomes": false
+}

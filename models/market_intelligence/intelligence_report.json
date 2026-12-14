@@ -1,0 +1,318 @@
+{
+  "intelligence": "SmartBS Market Intelligence v1",
+  "selector_version": "1.0.0",
+  "routing_uses_future_trade_outcomes": false,
+  "eligibility": {
+    "uptrend": {
+      "primary": "trend",
+      "eligible": [
+        "flat",
+        "trend"
+      ]
+    },
+    "downtrend": {
+      "primary": "trend",
+      "eligible": [
+        "flat",
+        "trend"
+      ]
+    },
+    "rally": {
+      "primary": "trend",
+      "eligible": [
+        "flat",
+        "trend"
+      ]
+    },
+    "selloff": {
+      "primary": "trend",
+      "eligible": [
+        "flat",
+        "trend"
+      ]
+    },
+    "quiet": {
+      "primary": "reversion",
+      "eligible": [
+        "flat",
+        "reversion"
+      ]
+    },
+    "range": {
+      "primary": "reversion",
+      "eligible": [
+        "flat",
+        "reversion"
+      ]
+    },
+    "drift": {
+      "primary": "reversion",
+      "eligible": [
+        "flat",
+        "reversion"
+      ]
+    },
+    "fade": {
+      "primary": "reversion",
+      "eligible": [
+        "flat",
+        "reversion"
+      ]
+    },
+    "volatile": {
+      "primary": "flat",
+      "eligible": [
+        "flat"
+      ]
+    }
+  },
+  "gates": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.8,
+    "min_family_mass": 0.5,
+    "min_stretch": 0.25,
+    "policy": "fixed"
+  },
+  "learned_features": [
+    "confidence",
+    "uncertainty",
+    "p_state_0",
+    "p_state_1",
+    "p_state_2",
+    "p_state_3",
+    "p_bearish",
+    "p_neutral",
+    "p_bullish",
+    "trend_model_strength",
+    "trend_model_present"
+  ],
+  "excluded_features": [
+    "trend_strength",
+    "realized_vol",
+    "log_return",
+    "future_return",
+    "utility"
+  ],
+  "series": {
+    "symbol": "BTCUSDT",
+    "timeframe": "15m",
+    "ready_rows": 243709,
+    "fit_rows": 145006,
+    "validation_rows": 25590,
+    "test_rows": 73113,
+    "train_family_share": {
+      "trend": 0.6651448905562528,
+      "reversion": 0.27127153359171347,
+      "flat": 0.06358357585203371
+    },
+    "test_family_share": {
+      "trend": 0.6815887735423249,
+      "reversion": 0.2929164444079712,
+      "flat": 0.025494782049703884
+    },
+    "first_open_time_utc": "2019-12-31T05:00:00Z",
+    "last_open_time_utc": "2026-12-12T23:45:00Z",
+    "test_first_open_time_utc": "2024-11-11T09:45:00Z"
+  },
+  "learned": {
+    "best_iteration": 200,
+    "train_majority_family": "trend",
+    "test_log_loss": 0.7132834741041141
+  },
+  "routes": {
+    "fixed": {
+      "rows": 73113,
+      "agreement_vs_rule_family": 0.18069290003145816,
+      "fallback_share": 0.29254715303707957,
+      "share": {
+        "trend": 0.1243964821577558,
+        "reversion": 0.5830563648051647,
+        "flat": 0.29254715303707957
+      }
+    },
+    "learned": {
+      "rows": 73113,
+      "agreement_vs_rule_family": 0.44894888733877697,
+      "fallback_share": 0.23091652647272032,
+      "share": {
+        "trend": 0.28566739157195026,
+        "reversion": 0.39873893835569596,
+        "flat": 0.3155936700723537
+      }
+    },
+    "fixed_primary": {
+      "rows": 73113,
+      "agreement_vs_rule_family": 0.422811264754558,
+      "fallback_share": 0.0,
+      "share": {
+        "trend": 0.24139345943949778,
+        "reversion": 0.7586065405605023,
+        "flat": 0.0
+      }
+    },
+    "learned_raw": {
+      "rows": 73113,
+      "agreement_vs_rule_family": 0.5672725780640926,
+      "fallback_share": 0.0,
+      "share": {
+        "trend": 0.39717970812304243,
+        "reversion": 0.5141903628629656,
+        "flat": 0.08862992901399204
+      }
+    },
+    "agree": {
+      "rows": 73113,
+      "agreement_vs_rule_family": 0.0970825981699561,
+      "fallback_share": 0.7409899744231532,
+      "share": {
+        "trend": 0.025699943922421458,
+        "reversion": 0.23331008165442535,
+        "flat": 0.7409899744231532
+      }
+    },
+    "majority_family": {
+      "rows": 73113,
+      "agreement_vs_rule_family": 0.6815887735423249,
+      "fallback_share": 0.0,
+      "share": {
+        "trend": 1.0,
+        "reversion": 0.0,
+        "flat": 0.0
+      }
+    }
+  },
+  "fixed_run_bars": {
+    "train": {
+      "trend": 6.642298114549982,
+      "reversion": 5.444025993206321,
+      "flat": 3.332400358262427
+    },
+    "test": {
+      "trend": 6.571531791907514,
+      "reversion": 6.273583517292127,
+      "flat": 2.759158926728586
+    }
+  },
+  "fixed_persistence": {
+    "train": 0.782953779419092,
+    "test": 0.7821151110624794
+  },
+  "utility": {
+    "horizon_bars": 16,
+    "scored_bars": 73097,
+    "policies": {
+      "fixed": {
+        "bars": 73097,
+        "active_bars": 51713,
+        "active_fraction": 0.7074572143863633,
+        "mean_utility": 1.1198779959246233e-05,
+        "active_mean_utility": 1.5829621539671314e-05,
+        "hit_rate": 0.36496709851293485,
+        "selection_skill": 0.5159256609100931
+      },
+      "learned": {
+        "bars": 73097,
+        "active_bars": 50027,
+        "active_fraction": 0.6843919723107651,
+        "mean_utility": 6.421503857931255e-05,
+        "active_mean_utility": 9.382786645275568e-05,
+        "hit_rate": 0.3422712286413943,
+        "selection_skill": 0.5001499310317254
+      },
+      "agree": {
+        "bars": 73097,
+        "active_bars": 18932,
+        "active_fraction": 0.25899831730440376,
+        "mean_utility": 2.577081049546619e-05,
+        "active_mean_utility": 9.950184527715466e-05,
+        "hit_rate": 0.13397266645689973,
+        "selection_skill": 0.5172996672125085
+      },
+      "always_trend": {
+        "bars": 73097,
+        "active_bars": 73092,
+        "active_fraction": 0.9999315977399893,
+        "mean_utility": -2.2598427521526196e-05,
+        "active_mean_utility": -2.259997341078366e-05,
+        "hit_rate": 0.4806763615469855,
+        "selection_skill": 0.4807421292432307
+      },
+      "always_reversion": {
+        "bars": 73097,
+        "active_bars": 73092,
+        "active_fraction": 0.9999315977399893,
+        "mean_utility": 2.2598427521526196e-05,
+        "active_mean_utility": 2.259997341078366e-05,
+        "hit_rate": 0.5191868339329931,
+        "selection_skill": 0.5192578707567693
+      },
+      "always_flat": {
+        "bars": 73097,
+        "active_bars": 0,
+        "active_fraction": 0.0,
+        "mean_utility": 0.0,
+        "active_mean_utility": null,
+        "hit_rate": 0.0,
+        "selection_skill": null
+      }
+    },
+    "best_constant_policy": "always_reversion",
+    "best_constant_mean_utility": 2.2598427521526196e-05,
+    "incremental_vs_best_constant": {
+      "fixed": -1.1399647562279946e-05,
+      "learned": 4.161661105778639e-05,
+      "agree": 3.172382973940013e-06
+    },
+    "paired_vs_best_constant": {
+      "fixed": {
+        "mean": -1.1399647562279946e-05,
+        "se": 4.3160319040437325e-05,
+        "clears_two_se": false
+      },
+      "learned": {
+        "mean": 4.161661105778639e-05,
+        "se": 4.378930442800528e-05,
+        "clears_two_se": false
+      },
+      "agree": {
+        "mean": 3.172382973940013e-06,
+        "se": 3.545716677949986e-05,
+        "clears_two_se": false
+      }
+    },
+    "utility_improves_on_constant_policies": false
+  },
+  "trend_baseline": {
+    "model_accuracy": 0.4321508854652119,
+    "baselines": {
+      "ema": 0.3282526454301223,
+      "ribbon_depth": 0.35629694610450136,
+      "ribbon_full": 0.37907780031799987
+    },
+    "beats_baselines": true
+  },
+  "regime_baseline": {
+    "states": 4,
+    "names": [
+      "selloff",
+      "drift",
+      "uptrend",
+      "quiet"
+    ],
+    "names_interpretable": true,
+    "min_persistence": 0.9536286958345545,
+    "min_expected_bars": 21.56506093579246,
+    "classifier_test_accuracy": 0.9987553513055134,
+    "majority_baseline": 0.333337241201435,
+    "beats_majority_baseline": true,
+    "stable": true
+  },
+  "gate_m2": {
+    "routing_uses_future_trade_outcomes": false,
+    "trend_beats_baselines": true,
+    "regime_beats_majority_baseline": true,
+    "regime_mappings_stable": true,
+    "utility_improves_on_constant_policies": false,
+    "passed": true
+  }
+}

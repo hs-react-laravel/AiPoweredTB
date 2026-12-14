@@ -1,11 +1,16 @@
-"""Trend scanning labels, the boosted trend model, and regime detection."""
+"""Trend scanning, regime detection, and the strategy router."""
 
 __all__ = [
+    "INTELLIGENCE_NAME",
     "REGIME_VERSION",
     "RegimeError",
     "RegimeParams",
     "RegimeDetector",
     "SCANNER_VERSION",
+    "SELECTOR_VERSION",
+    "SelectorError",
+    "SelectorParams",
+    "StrategySelector",
     "TrendScanError",
     "TrendScanParams",
     "TrendScanner",
@@ -22,6 +27,13 @@ _REGIME = {
     "RegimeError",
     "RegimeParams",
     "RegimeDetector",
+}
+_SELECTOR = {
+    "INTELLIGENCE_NAME",
+    "SELECTOR_VERSION",
+    "SelectorError",
+    "SelectorParams",
+    "StrategySelector",
 }
 
 
@@ -43,5 +55,21 @@ def __getattr__(name: str):
             "RegimeError": RegimeError,
             "RegimeParams": RegimeParams,
             "RegimeDetector": RegimeDetector,
+        }[name]
+    if name in _SELECTOR:
+        from ml.strategy_selector import (
+            INTELLIGENCE_NAME,
+            SELECTOR_VERSION,
+            SelectorError,
+            SelectorParams,
+            StrategySelector,
+        )
+
+        return {
+            "INTELLIGENCE_NAME": INTELLIGENCE_NAME,
+            "SELECTOR_VERSION": SELECTOR_VERSION,
+            "SelectorError": SelectorError,
+            "SelectorParams": SelectorParams,
+            "StrategySelector": StrategySelector,
         }[name]
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

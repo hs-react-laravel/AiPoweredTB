@@ -1,13 +1,14 @@
-"""Serve an OHLC bar chart and the trend direction for a clicked bar.
+"""Serve an OHLC bar chart with the route and trend call for each bar.
 
 Run from the repository root:
 
     python serve.py
 
-The page draws stored candles in the TradingView candlestick style. Clicking a bar
-shows the scanner's direction, strength, and class probabilities. Scoring a
-window keeps a warmup prefix so the seeded moving averages match a score of
-the full series.
+The page draws stored candles in the TradingView candlestick style. Each bar
+carries the strategy route at that close: regime, family, and side. Clicking a
+bar shows that route and the scanner's direction. Scoring a window keeps a
+warmup prefix so the seeded moving averages and the regime filter match a
+score that started earlier in the series.
 """
 
 from __future__ import annotations
@@ -23,7 +24,10 @@ import numpy as np
 import pandas as pd
 
 from data.availability import format_utc
+from data.errors import DataError
 from feature_store import FeatureStore
+from ml.regime_detector import RegimeDetector
+from ml.strategy_selector import StrategySelector
 from ml.trend_scanner import TrendScanError, TrendScanner
 
 # Seeded EMAs need a long prefix, and the rolling z-score needs a full window
@@ -42,7 +46,7 @@ PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__SYMBOL__ __TIMEFRAME__ trend</title>
+<title>__SYMBOL__ __TIMEFRAME__</title>
 <style>
   :root {
     color-scheme: dark;
@@ -56,6 +60,9 @@ PAGE = """<!DOCTYPE html>
     --bull: #089981;
     --bear: #f23645;
     --neutral: #b2b5be;
+    --trend: #6ea8fe;
+    --reversion: #f5a524;
+    --flat: #b2b5be;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -109,6 +116,13 @@ PAGE = """<!DOCTYPE html>
   #direction[data-direction="bearish"] { color: var(--bear); }
   #direction[data-direction="neutral"] { color: var(--neutral); }
   #direction[data-direction="none"] { color: var(--muted); }
+  #family { margin: 8px 0 0; font-size: 32px; font-weight: 680; letter-spacing: 0.02em; }
+  #family[data-family="trend"] { color: var(--trend); }
+  #family[data-family="reversion"] { color: var(--reversion); }
+  #family[data-family="flat"] { color: var(--flat); }
+  #family[data-family="none"] { color: var(--muted); }
+  .route-meta { margin: 4px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .section { margin-top: 22px; }
   #strength { margin: 4px 0 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .prob { display: grid; grid-template-columns: 72px 1fr 52px; gap: 8px; align-items: center; margin: 7px 0; }
   .prob .track { height: 8px; background: #2a3140; border-radius: 99px; overflow: hidden; }
@@ -137,7 +151,7 @@ PAGE = """<!DOCTYPE html>
     <header>
       <div>
         <h1>__SYMBOL__ <span>__TIMEFRAME__</span></h1>
-        <p class="hint">Drag to pan, scroll to zoom, click a bar for the direction.</p>
+        <p class="hint">Drag to pan, scroll to zoom, click a bar for the route.</p>
         <p id="range"></p>
       </div>
       <div class="controls">
@@ -149,10 +163,18 @@ PAGE = """<!DOCTYPE html>
     <div class="chart-wrap"><canvas id="chart" aria-label="Price bars"></canvas></div>
   </main>
   <aside aria-live="polite">
-    <p class="kicker">Direction</p>
+    <p class="kicker">Route</p>
     <p id="empty">Loading bars…</p>
     <div id="card" hidden>
       <p id="when"></p>
+      <p id="family" data-family="none">—</p>
+      <p id="regime-line" class="route-meta"></p>
+      <p id="routes" class="route-meta"></p>
+      <dl>
+        <dt>Confidence</dt><dd id="confidence">—</dd>
+        <dt>Uncertainty</dt><dd id="uncertainty">—</dd>
+      </dl>
+      <p class="kicker section">Direction</p>
       <p id="direction" data-direction="none">—</p>
       <p id="strength"></p>
       <div id="probs"></div>
@@ -166,11 +188,12 @@ PAGE = """<!DOCTYPE html>
   </aside>
 </div>
 <script>
-const PAD = { l: 16, r: 78, t: 22, b: 32 };
+const PAD = { l: 16, r: 78, t: 50, b: 36 };
 const MAX_LIMIT = 2500;
 const UP = "#089981";
 const DOWN = "#f23645";
 const DIR = { bullish: "#089981", bearish: "#f23645", neutral: "#b2b5be" };
+const ROUTE = { trend: "#6ea8fe", reversion: "#f5a524", flat: "#b2b5be" };
 const PROBS = [
   ["bearish", "Bearish", "p_bearish"],
   ["neutral", "Neutral", "p_neutral"],
@@ -241,10 +264,26 @@ function formatStrength(value) {
   return sign + Number(value).toFixed(3);
 }
 
+function cap(value) {
+  if (!value) return "";
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function showPrediction(bar) {
   emptyEl.hidden = true;
   cardEl.hidden = false;
   document.getElementById("when").textContent = bar.time.replace("T", " ").replace("Z", " UTC");
+  const family = document.getElementById("family");
+  family.dataset.family = bar.family || "none";
+  family.textContent = bar.family ? cap(bar.family) : "Not ready";
+  const regimeLine = bar.regime ? cap(bar.regime) : "Regime not ready";
+  const side = bar.family && bar.family !== "flat" && bar.side ? " · " + cap(bar.side) : "";
+  const fallback = bar.fallback ? " · fallback" : "";
+  document.getElementById("regime-line").textContent = regimeLine + side + fallback;
+  document.getElementById("routes").textContent =
+    "fixed " + (bar.fixed_family || "—") + "  ·  learned " + (bar.learned_family || "—");
+  document.getElementById("confidence").textContent = bar.confidence == null ? "—" : (bar.confidence * 100).toFixed(1) + "%";
+  document.getElementById("uncertainty").textContent = bar.uncertainty == null ? "—" : Number(bar.uncertainty).toFixed(3);
   const name = bar.direction;
   const heading = document.getElementById("direction");
   heading.dataset.direction = name || "none";
@@ -365,6 +404,7 @@ function draw() {
       ctx.strokeStyle = DIR[bar.direction] || "#d1d4dc";
       ctx.strokeRect(left - 1.5, top - 1.5, bodyW + 2, bodyH + 2);
     }
+    drawMark(wickX, plotBottom + 12, bar.family, bar.side, chosen);
   });
 
   const chosen = view.find((bar) => bar.index === selected);
@@ -388,6 +428,11 @@ function draw() {
     ctx.fillStyle = color;
     ctx.textAlign = "left";
     ctx.fillText(label, left + 7, top + 14);
+    const routeLabel = chosen.family
+      ? (chosen.regime ? cap(chosen.regime) + " · " + cap(chosen.family) : cap(chosen.family))
+      : "Route not ready";
+    const routeColor = ROUTE[chosen.family] || "#e7edf5";
+    drawBadge(routeLabel, routeColor, xOf(view.indexOf(chosen)), 24, w);
   }
 
   if (state.hover != null && state.hover >= 0 && state.hover < view.length && view[state.hover].index !== selected) {
@@ -417,6 +462,51 @@ function draw() {
   const first = view[0].time.slice(5, 16).replace("T", " ");
   const last = view[view.length - 1].time.slice(5, 16).replace("T", " ");
   document.getElementById("range").textContent = first + " – " + last + " UTC  ·  " + view.length + " bars";
+}
+
+function drawBadge(label, color, center, top, width) {
+  ctx.font = "600 12px Segoe UI";
+  const textW = ctx.measureText(label).width;
+  const boxW = textW + 14;
+  const boxH = 20;
+  let left = center - boxW / 2;
+  left = Math.max(PAD.l, Math.min(width - PAD.r - boxW, left));
+  ctx.fillStyle = "#1c2230";
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(left, top, boxW, boxH, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  ctx.fillText(label, left + 7, top + 14);
+}
+
+function drawMark(x, y, family, side, chosen) {
+  if (!family) return;
+  const color = ROUTE[family] || "#8b95a8";
+  const scale = chosen ? 1.4 : 1;
+  ctx.fillStyle = color;
+  if (family === "flat" || !side) {
+    const size = 3.5 * scale;
+    ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    return;
+  }
+  const height = 4.5 * scale;
+  const half = 3.2 * scale;
+  ctx.beginPath();
+  if (side === "long") {
+    ctx.moveTo(x, y - height);
+    ctx.lineTo(x + half, y + height * 0.65);
+    ctx.lineTo(x - half, y + height * 0.65);
+  } else {
+    ctx.moveTo(x, y + height);
+    ctx.lineTo(x + half, y - height * 0.65);
+    ctx.lineTo(x - half, y - height * 0.65);
+  }
+  ctx.closePath();
+  ctx.fill();
 }
 
 function localIndex(x) {
@@ -581,7 +671,7 @@ async function boot() {
     resize();
     state.anchor = Math.max(0, state.bars.length - visibleCount());
     draw();
-    emptyEl.textContent = "Click a bar to see the direction prediction.";
+    emptyEl.textContent = "Click a bar to see the route at that close.";
   } catch (error) {
     emptyEl.textContent = error.message;
   }
@@ -595,9 +685,18 @@ boot();
 
 
 class ChartSeries:
-    """Candles plus on-demand trend scores for the chart window."""
+    """Candles plus the route and trend score for the chart window."""
 
-    def __init__(self, candles: pd.DataFrame, scanner: TrendScanner, *, symbol: str, timeframe: str) -> None:
+    def __init__(
+        self,
+        candles: pd.DataFrame,
+        scanner: TrendScanner,
+        detector: RegimeDetector,
+        selector: StrategySelector,
+        *,
+        symbol: str,
+        timeframe: str,
+    ) -> None:
         missing = [name for name in _OHLC if name not in candles.columns]
         if missing:
             raise TrendScanError(f"candles are missing {', '.join(missing)}")
@@ -605,7 +704,11 @@ class ChartSeries:
         self.candles = frame.drop_duplicates("open_time_ms", keep="last").reset_index(drop=True)
         if self.candles.empty:
             raise TrendScanError(f"no candles stored for {symbol} {timeframe}")
+        if len(selector.state_names) != detector.selected_states:
+            raise TrendScanError("the strategy router and the regime model do not have the same states")
         self.scanner = scanner
+        self.detector = detector
+        self.selector = selector
         self.symbol = symbol
         self.timeframe = timeframe
         self._lock = threading.Lock()
@@ -613,9 +716,10 @@ class ChartSeries:
         self._valid_from = 0
         self._valid_to = 0
         self._scores: pd.DataFrame | None = None
+        self._routes: pd.DataFrame | None = None
 
     def window(self, *, end: int | None, limit: int) -> dict:
-        """Bars ``[start, end)`` with a direction on each row that is ready."""
+        """Bars ``[start, end)`` with the route and direction on each ready row."""
 
         with self._lock:
             total = len(self.candles)
@@ -634,10 +738,12 @@ class ChartSeries:
 
     def _rows(self, start: int, stop: int) -> list[dict]:
         self._ensure(start, stop)
-        if self._scores is None:
+        if self._scores is None or self._routes is None:
             raise TrendScanError("predictions are not aligned with the candle window")
         local_start = start - self._origin
-        scores = self._scores.iloc[local_start : local_start + (stop - start)]
+        width = stop - start
+        scores = self._scores.iloc[local_start : local_start + width]
+        routes = self._routes.iloc[local_start : local_start + width]
         candles = self.candles.iloc[start:stop]
         times = candles["open_time_ms"].to_numpy(dtype=np.int64)
         opens = candles["open"].to_numpy(dtype=np.float64)
@@ -650,6 +756,14 @@ class ChartSeries:
         bearish = scores["p_bearish"].to_numpy(dtype=np.float64)
         neutral = scores["p_neutral"].to_numpy(dtype=np.float64)
         bullish = scores["p_bullish"].to_numpy(dtype=np.float64)
+        regime = routes["regime"].to_numpy(dtype=object)
+        family = routes["family"].to_numpy(dtype=object)
+        side = routes["side"].to_numpy(dtype=object)
+        fixed_family = routes["fixed_family"].to_numpy(dtype=object)
+        learned_family = routes["learned_family"].to_numpy(dtype=object)
+        confidence = routes["confidence"].to_numpy(dtype=np.float64)
+        uncertainty = routes["uncertainty"].to_numpy(dtype=np.float64)
+        fallback = routes["fallback"].to_numpy(dtype=bool)
         rows = []
         for offset in range(stop - start):
             rows.append(
@@ -660,6 +774,14 @@ class ChartSeries:
                     "high": round(float(highs[offset]), 8),
                     "low": round(float(lows[offset]), 8),
                     "close": round(float(closes[offset]), 8),
+                    "regime": _text(regime[offset]),
+                    "family": _text(family[offset]),
+                    "side": _text(side[offset]),
+                    "fixed_family": _text(fixed_family[offset]),
+                    "learned_family": _text(learned_family[offset]),
+                    "confidence": _rounded(confidence[offset], 6),
+                    "uncertainty": _rounded(uncertainty[offset], 6),
+                    "fallback": bool(fallback[offset]) and _text(family[offset]) is not None,
                     "direction": _direction(names[offset], trends[offset]),
                     "strength": _rounded(strength[offset], 6),
                     "p_bearish": _rounded(bearish[offset], 6),
@@ -670,27 +792,38 @@ class ChartSeries:
         return rows
 
     def _ensure(self, start: int, stop: int) -> None:
-        if self._scores is not None and start >= self._valid_from and stop <= self._valid_to:
+        if self._scores is not None and self._routes is not None and start >= self._valid_from and stop <= self._valid_to:
             return
         total = len(self.candles)
         origin = max(0, start - CACHE_MARGIN - WARMUP_BARS)
         end = min(total, stop + CACHE_MARGIN)
         chunk = self.candles.iloc[origin:end]
         scores = self.scanner.predict(chunk)
-        if len(scores) != len(chunk):
-            raise TrendScanError("predictions are not aligned with the candle window")
-        same_time = np.array_equal(
-            scores["open_time_ms"].to_numpy(dtype=np.int64),
-            chunk["open_time_ms"].to_numpy(dtype=np.int64),
-        )
-        if not same_time:
-            raise TrendScanError("predictions are not aligned with the candle window")
+        regime = self.detector.predict(chunk)
+        routes = self.selector.route(regime, scores)
+        _require_alignment(chunk, scores, regime, routes)
         self._origin = origin
         self._scores = scores.reset_index(drop=True)
+        self._routes = routes.reset_index(drop=True)
         self._valid_from = 0 if origin == 0 else origin + WARMUP_BARS
         self._valid_to = end
         if start < self._valid_from or stop > self._valid_to:
             raise TrendScanError("the chart window is outside the scored warmup")
+
+
+def _require_alignment(*frames: pd.DataFrame) -> None:
+    times = [frame["open_time_ms"].to_numpy(dtype=np.int64) for frame in frames]
+    if any(len(stamp) != len(times[0]) or not np.array_equal(stamp, times[0]) for stamp in times[1:]):
+        raise TrendScanError("predictions are not aligned with the candle window")
+
+
+def _text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text == "" or text.lower() == "nan":
+        return None
+    return text
 
 
 def _direction(name: object, trend: object) -> str | None:
@@ -722,7 +855,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         try:
             self._route()
-        except (TrendScanError, ValueError) as exc:
+        except (DataError, ValueError) as exc:
             body = json.dumps({"error": str(exc)}).encode("utf-8")
             self._send(400, "application/json", body)
 
@@ -761,7 +894,7 @@ class _Server(ThreadingHTTPServer):
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Serve the trend scanner bar chart.")
+    parser = argparse.ArgumentParser(description="Serve the route and trend chart.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--exchange", default="binance")
@@ -770,6 +903,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--timeframe", default="15m")
     parser.add_argument("--root", default=None)
     parser.add_argument("--model", default="models/trend_scanner")
+    parser.add_argument("--regime", default="models/regime_detector")
+    parser.add_argument("--selector", default="models/market_intelligence")
     args = parser.parse_args(argv)
     candles = FeatureStore(args.root).read(args.exchange, args.market, args.symbol, args.timeframe)
     if candles.empty:
@@ -777,6 +912,8 @@ def main(argv: list[str] | None = None) -> None:
     series = ChartSeries(
         candles,
         TrendScanner.load(args.model),
+        RegimeDetector.load(args.regime),
+        StrategySelector.load(args.selector),
         symbol=args.symbol,
         timeframe=args.timeframe,
     )
