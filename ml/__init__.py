@@ -1,14 +1,18 @@
-"""Trend scanning, regime detection, direction probabilities, sequence models, fusion, and the strategy router."""
+"""Trend scanning, regime detection, direction probabilities, sequence models, fusion, swing classification, and the strategy router."""
 
 __all__ = [
     "DIRECTION_VERSION",
     "DirectionError",
     "DirectionParams",
+    "DirectionPredictor",
     "GaussianDirection",
     "ENGINE_NAME",
     "ENGINE_VERSION",
     "FusionError",
     "PredictionEngine",
+    "PREDICTOR_VERSION",
+    "PredictorError",
+    "PredictorParams",
     "INTELLIGENCE_NAME",
     "REGIME_VERSION",
     "RegimeError",
@@ -19,6 +23,11 @@ __all__ = [
     "SelectorError",
     "SelectorParams",
     "StrategySelector",
+    "SWING_NAME",
+    "SWING_VERSION",
+    "SwingClassifier",
+    "SwingError",
+    "SwingParams",
     "TCN_VERSION",
     "TCNConfig",
     "TCNError",
@@ -26,6 +35,7 @@ __all__ = [
     "TemporalCNN",
     "ReturnModel",
     "run_comparison",
+    "train_swing_classifier",
     "TrendScanError",
     "TrendScanParams",
     "TrendScanner",
@@ -56,11 +66,25 @@ _DIRECTION = {
     "DirectionParams",
     "GaussianDirection",
 }
+_PREDICTOR = {
+    "PREDICTOR_VERSION",
+    "PredictorError",
+    "PredictorParams",
+    "DirectionPredictor",
+}
 _FUSION = {
     "ENGINE_NAME",
     "ENGINE_VERSION",
     "FusionError",
     "PredictionEngine",
+}
+_SWING = {
+    "SWING_NAME",
+    "SWING_VERSION",
+    "SwingClassifier",
+    "SwingError",
+    "SwingParams",
+    "train_swing_classifier",
 }
 _TCN = {
     "TCN_VERSION",
@@ -117,6 +141,15 @@ def __getattr__(name: str):
             "DirectionParams": DirectionParams,
             "GaussianDirection": GaussianDirection,
         }[name]
+    if name in _PREDICTOR:
+        from ml.direction_predictor import PREDICTOR_VERSION, DirectionPredictor, PredictorError, PredictorParams
+
+        return {
+            "PREDICTOR_VERSION": PREDICTOR_VERSION,
+            "PredictorError": PredictorError,
+            "PredictorParams": PredictorParams,
+            "DirectionPredictor": DirectionPredictor,
+        }[name]
     if name in _FUSION:
         from ml.signal_fusion import ENGINE_NAME, ENGINE_VERSION, FusionError, PredictionEngine
 
@@ -125,6 +158,24 @@ def __getattr__(name: str):
             "ENGINE_VERSION": ENGINE_VERSION,
             "FusionError": FusionError,
             "PredictionEngine": PredictionEngine,
+        }[name]
+    if name in _SWING:
+        from ml.swing_classifier import (
+            SWING_NAME,
+            SWING_VERSION,
+            SwingClassifier,
+            SwingError,
+            SwingParams,
+            train_swing_classifier,
+        )
+
+        return {
+            "SWING_NAME": SWING_NAME,
+            "SWING_VERSION": SWING_VERSION,
+            "SwingClassifier": SwingClassifier,
+            "SwingError": SwingError,
+            "SwingParams": SwingParams,
+            "train_swing_classifier": train_swing_classifier,
         }[name]
     if name in _TCN:
         from ml.temporal_cnn import TCN_VERSION, TCNConfig, TCNError, TCNModel, TemporalCNN, ReturnModel

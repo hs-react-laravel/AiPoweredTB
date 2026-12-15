@@ -5,16 +5,19 @@ import pandas as pd
 import pytest
 
 from ml.regime_detector import (
+    CHART_REGIMES,
     OBSERVATION_COLUMNS,
     RegimeParams,
     _interpret_names,
     _stationary,
     build_observations,
+    evaluate_swing_lift,
     filtered_probabilities,
     fit_regimes,
     parameter_count,
     render_report,
     rule_labels,
+    train_regime_detector,
     transition_diagnostics,
 )
 
@@ -58,6 +61,43 @@ def test_transition_diagnostics_read_the_diagonal_as_persistence():
     assert diagnostics["empirical_mean_duration_bars"][0] == pytest.approx(2.0)
     assert diagnostics["empirical_transition"][0, 0] == pytest.approx(2.0 / 3.0)
     assert np.allclose(diagnostics["stationary"].sum(), 1.0)
+
+
+def test_four_states_take_the_chart_regime_names():
+    profiles = [
+        {"log_return": 1.0e-4, "realized_vol": 0.003, "trend_strength": 1.2, "volume_behavior": 0.0},
+        {"log_return": -1.0e-4, "realized_vol": 0.003, "trend_strength": -1.1, "volume_behavior": 0.0},
+        {"log_return": 0.0, "realized_vol": 0.001, "trend_strength": 0.05, "volume_behavior": 0.0},
+        {"log_return": 0.0, "realized_vol": 0.008, "trend_strength": -0.02, "volume_behavior": 0.0},
+    ]
+    assert _interpret_names(profiles) == list(CHART_REGIMES)
+
+
+def test_filtered_regime_probabilities_can_improve_the_next_swing_forecast():
+    count = 240
+    direction = np.array(["up" if index % 80 < 40 else "down" for index in range(count)], dtype=object)
+    features = np.zeros((count, 2))
+    probabilities = np.column_stack(
+        [
+            np.where(direction == "up", 0.92, 0.08),
+            np.where(direction == "up", 0.08, 0.92),
+        ]
+    )
+    horizon = np.full(count, 8, dtype=np.float64)
+    test_start = 180
+    study = evaluate_swing_lift(
+        features,
+        probabilities,
+        direction,
+        horizon,
+        test_start,
+        RegimeParams(n_estimators=40, min_child_samples=5, early_stopping_rounds=8, num_leaves=7),
+    )
+    assert study["purged_rows"] == 8
+    assert study["train_rows"] == 180 - 8
+    assert study["test_rows"] == 60
+    assert study["improves"]
+    assert study["regime_logloss"] < study["baseline_logloss"]
 
 
 def test_state_names_follow_volatility_and_the_sign_of_drift():
@@ -115,6 +155,32 @@ def test_hmm_recovers_persistent_regimes_and_compares_them_with_the_classifier()
     assert np.allclose(probabilities.sum(axis=1), 1.0)
     assert detector.selected_model().bic == min(model.bic for model in detector.models)
     assert "selloff" in render_report(detector.report) or "quiet" in render_report(detector.report)
+
+
+def test_training_records_a_filtered_filter_and_leaves_the_hsmm_for_later():
+    params = RegimeParams(
+        states=(4,),
+        n_restarts=1,
+        n_iter=12,
+        n_estimators=20,
+        min_child_samples=5,
+        early_stopping_rounds=5,
+        num_leaves=7,
+    )
+    detector = train_regime_detector(_candles(420), regime_params=params)
+    assert detector.report["inference"] == "filtered"
+    assert detector.report["later_experiment"]["name"] == "hidden_semi_markov"
+    assert detector.report["later_experiment"]["status"] == "later"
+    assert set(detector.selected_model().names) == set(CHART_REGIMES)
+    text = render_report(detector.report)
+    assert "forward filter" in text
+    assert "hidden semi-Markov" in text
+    assert "Swing forecast" in text
+    scored = detector.predict(_candles(80))
+    ready = scored["regime"].astype(str) != ""
+    if ready.any():
+        probabilities = scored.loc[ready, [f"p_state_{index}" for index in range(4)]].to_numpy()
+        assert np.allclose(probabilities.sum(axis=1), 1.0)
 
 
 def _persistent_regimes() -> pd.DataFrame:

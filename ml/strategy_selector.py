@@ -4,9 +4,9 @@ SmartBS Market Intelligence v1 reads a fitted regime filter and, when one is
 available, the trend scanner's class probabilities. Both are known at the bar
 close. The fixed router maps each regime name to the eligible family:
 
-- uptrend, downtrend, rally, and selloff follow the trend
-- quiet, range, drift, and fade fade the trailing stretch
-- volatile stands aside
+- bull trending, bear trending, uptrend, downtrend, rally, and selloff follow the trend
+- a low-volatility range, and quiet, range, drift, and fade, fade the trailing stretch
+- a high-volatility range, and volatile, stand aside
 
 Flat is always eligible. A bar whose filtered distribution is diffuse, or whose
 confidence is below the threshold, stands aside. That is the conservative fallback.
@@ -45,21 +45,27 @@ FAMILY_INDEX = {name: index for index, name in enumerate(FAMILIES)}
 
 # Trading family plus flat. Flat is the no-trade choice, including the fallback.
 ELIGIBLE: dict[str, frozenset[str]] = {
+    "bull_trending": frozenset({"trend", "flat"}),
+    "bear_trending": frozenset({"trend", "flat"}),
     "uptrend": frozenset({"trend", "flat"}),
     "downtrend": frozenset({"trend", "flat"}),
     "rally": frozenset({"trend", "flat"}),
     "selloff": frozenset({"trend", "flat"}),
+    "low_volatility_range": frozenset({"reversion", "flat"}),
     "quiet": frozenset({"reversion", "flat"}),
     "range": frozenset({"reversion", "flat"}),
     "drift": frozenset({"reversion", "flat"}),
     "fade": frozenset({"reversion", "flat"}),
+    "high_volatility_range": frozenset({"flat"}),
     "volatile": frozenset({"flat"}),
 }
 
 # Side implied by a directional regime. Reversion regimes fade trend strength instead.
 DIRECTION = {
+    "bull_trending": "long",
     "uptrend": "long",
     "rally": "long",
+    "bear_trending": "short",
     "downtrend": "short",
     "selloff": "short",
 }

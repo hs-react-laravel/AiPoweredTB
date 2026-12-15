@@ -1,0 +1,737 @@
+"""Train a LightGBM classifier for the next significant swing.
+
+The label at bar ``t`` is the relation of the next swing that confirms
+strictly after ``t``, when that confirmation lands inside the coverage
+horizon. The horizon is a quantile of those distances on the training
+prefix, using only swings that also confirm inside the prefix. A window
+that finishes with no such swing is ``no_swing``. A window that runs off
+the end of the series is dropped, because the absence is not yet known.
+
+Each ATR scale gets its own classifier. Sample weights are inverse class
+frequency. Temperature scaling and the alternating-swing mask are fit
+without the test block. The test score is the probability skill against
+the training transition table conditioned on the last confirmed relation.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+
+from data.availability import format_utc
+from feature_store import FeatureStore
+from features.indicators import atr as wilder_atr
+from features.pipeline import FeaturePipeline
+from features.spec import FeatureParams, spec_version
+from ml.swing_classifier.calibrate import (
+    CLASSES,
+    CLASS_INDEX,
+    NAMED_RELATIONS,
+    SwingError,
+    apply_temperature,
+    class_weights,
+    fit_temperature,
+    legal_label_mask,
+    legal_mask,
+)
+from ml.swing_classifier.evaluate import (
+    brier_score,
+    classification_metrics,
+    event_transitions,
+    expected_calibration_error,
+    fit_transition_baseline,
+    log_loss,
+    probability_skill,
+)
+from ml.swing_classifier.predict import FEATURE_COLUMNS, SCALE_COLUMNS, SWING_NAME, SWING_VERSION, SwingClassifier
+from structure.classifier import swing_relation
+from structure.directional_change import DirectionalChange
+from structure.multi_scale import ATR_LENGTH, SCALES
+from structure.structure_state import read_structure
+
+SCALE_BY_NAME = {scale.name: scale for scale in SCALES}
+LABEL_RULE = (
+    "The label is the HH, HL, LH, or LL relation of the next confirmed swing when that swing "
+    "confirms within the coverage horizon. The horizon is the ceiling of the chosen quantile of "
+    "confirmation distances whose swing confirms inside the training prefix. A fully observed "
+    "horizon with no named swing is no swing. Rows whose horizon runs past the last bar are dropped. "
+    "A training row is kept only when its label end is strictly before the next block."
+)
+
+
+@dataclass(frozen=True)
+class SwingParams:
+    """Scales, the coverage horizon, the purged split, and the trees."""
+
+    scales: tuple[str, ...] = ("micro", "intermediate", "major")
+    coverage_quantile: float = 0.90
+    train_fraction: float = 0.70
+    calibration_fraction: float = 0.15
+    validation_fraction: float = 0.15
+    n_estimators: int = 400
+    learning_rate: float = 0.05
+    num_leaves: int = 31
+    min_child_samples: int = 80
+    early_stopping_rounds: int = 40
+    max_class_weight: float = 10.0
+    seed: int = 7
+
+    def validate(self) -> None:
+        if not self.scales or any(name not in SCALE_BY_NAME for name in self.scales):
+            known = ", ".join(scale.name for scale in SCALES)
+            raise SwingError(f"scales must be chosen from {known}")
+        if len(set(self.scales)) != len(self.scales):
+            raise SwingError("scales must be unique")
+        if not np.isfinite(self.coverage_quantile) or not 0 < self.coverage_quantile < 1:
+            raise SwingError("coverage_quantile must be strictly between 0 and 1")
+        if not np.isfinite(self.validation_fraction) or not 0 < self.validation_fraction < 0.5:
+            raise SwingError("validation_fraction must be between 0 and 0.5")
+        fractions = (self.train_fraction, self.calibration_fraction)
+        if any(not np.isfinite(value) or value <= 0 for value in fractions):
+            raise SwingError("train and calibration fractions must be positive")
+        if self.train_fraction + self.calibration_fraction >= 1:
+            raise SwingError("train and calibration fractions must leave a test block")
+        integers = {
+            "n_estimators": self.n_estimators,
+            "num_leaves": self.num_leaves,
+            "min_child_samples": self.min_child_samples,
+            "early_stopping_rounds": self.early_stopping_rounds,
+            "seed": self.seed,
+        }
+        for name, value in integers.items():
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise SwingError(f"{name} must be a positive integer")
+        if not np.isfinite(self.learning_rate) or self.learning_rate <= 0:
+            raise SwingError("learning_rate must be positive")
+        if not np.isfinite(self.max_class_weight) or self.max_class_weight < 1:
+            raise SwingError("max_class_weight must be at least 1")
+
+    def to_dict(self) -> dict:
+        payload = asdict(self)
+        payload["scales"] = list(self.scales)
+        return payload
+
+    @classmethod
+    def from_dict(cls, payload: dict) -> SwingParams:
+        data = dict(payload)
+        data["scales"] = tuple(str(name) for name in data["scales"])
+        params = cls(**data)
+        params.validate()
+        return params
+
+
+@dataclass(frozen=True)
+class SwingClock:
+    """Point-in-time swing state, plus the forward confirmation used only as a label."""
+
+    relations: np.ndarray
+    confirms: np.ndarray
+    last_relation: np.ndarray
+    last_direction: np.ndarray
+    bars_since: np.ndarray
+    has_swing: np.ndarray
+    leg_atr: np.ndarray
+    next_type: np.ndarray
+    next_confirm: np.ndarray
+
+
+def train_swing_classifier(
+    candles: pd.DataFrame,
+    feature_params: FeatureParams | None = None,
+    swing_params: SwingParams | None = None,
+    *,
+    symbol: str | None = None,
+    timeframe: str | None = None,
+) -> SwingClassifier:
+    """Fit one classifier per scale on a purged prefix and score the tail once."""
+
+    feature_params = feature_params or FeatureParams()
+    swing_params = swing_params or SwingParams()
+    feature_params.validate()
+    swing_params.validate()
+    ordered = _ordered_candles(candles)
+    pipeline = FeaturePipeline(feature_params).generate(ordered)
+    ranges = _atr(ordered)
+    scale_reports = []
+    boosters: dict[str, lgb.Booster] = {}
+    temperatures: dict[str, float] = {}
+    iterations: dict[str, int] = {}
+    horizons: dict[str, int] = {}
+    example = None
+    for name in swing_params.scales:
+        frame, clock = attach_scale(pipeline, ordered, ranges, name)
+        trained = _train_scale(name, frame, clock, swing_params)
+        boosters[name] = trained["booster"]
+        temperatures[name] = trained["temperature"]
+        iterations[name] = trained["iteration"]
+        horizons[name] = trained["horizon"]
+        scale_reports.append(trained["report"])
+        if example is None or name == "intermediate":
+            example = trained["example"]
+    classifier = SwingClassifier(
+        feature_params,
+        swing_params,
+        boosters,
+        temperatures=temperatures,
+        iterations=iterations,
+        horizons=horizons,
+    )
+    gate_rows = [
+        {
+            "scale": scale["name"],
+            "log_loss": scale["test"]["log_loss"],
+            "baseline_log_loss": scale["test"]["baseline_log_loss"],
+            "skill": scale["test"]["skill"],
+        }
+        for scale in scale_reports
+    ]
+    passed = all(np.isfinite(row["skill"]) and row["skill"] > 0 for row in gate_rows)
+    opens = ordered["open_time_ms"].to_numpy(dtype=np.int64)
+    classifier.report = {
+        "swing_version": SWING_VERSION,
+        "swing_name": SWING_NAME,
+        "feature_spec_version": spec_version(feature_params),
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "label": {"rule": LABEL_RULE, "classes": list(CLASSES), "coverage_quantile": swing_params.coverage_quantile},
+        "series": {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "rows": int(len(ordered)),
+            "first_open_time_utc": format_utc(int(opens[0])),
+            "last_open_time_utc": format_utc(int(opens[-1])),
+        },
+        "scales": scale_reports,
+        "gate": {"passed": bool(passed), "scales": gate_rows},
+        "example": example,
+        "class_weighting": "inverse frequency on the fit block",
+        "baseline": "training frequency of the next event given the last confirmed relation",
+    }
+    return classifier
+
+
+def point_in_time(candles: pd.DataFrame, feature_params: FeatureParams, scale_name: str) -> pd.DataFrame:
+    """Feature rows for one scale. Forward swing fields are not columns."""
+
+    return point_in_time_all(candles, feature_params, (scale_name,))[scale_name]
+
+
+def point_in_time_all(
+    candles: pd.DataFrame,
+    feature_params: FeatureParams,
+    scales: tuple[str, ...],
+) -> dict[str, pd.DataFrame]:
+    """Feature rows for each scale, sharing one pass over the candle features."""
+
+    ordered = _ordered_candles(candles)
+    pipeline = FeaturePipeline(feature_params).generate(ordered)
+    ranges = _atr(ordered)
+    return {name: attach_scale(pipeline, ordered, ranges, name)[0] for name in scales}
+
+
+def attach_scale(
+    pipeline: pd.DataFrame,
+    candles: pd.DataFrame,
+    atr: np.ndarray,
+    scale_name: str,
+) -> tuple[pd.DataFrame, SwingClock]:
+    """Add the structure columns known when each bar closes."""
+
+    if scale_name not in SCALE_BY_NAME:
+        raise SwingError(f"unknown scale {scale_name}")
+    scale = SCALE_BY_NAME[scale_name]
+    swings = DirectionalChange(scale.atr_multiple, scale.name).detect(candles, atr)
+    states = read_structure(candles, swings)
+    clock = swing_clock(swings, atr)
+    count = len(candles)
+    if len(pipeline) != count or len(states) != count or clock.last_direction.shape[0] != count:
+        raise SwingError("structure rows must stay aligned with the candles")
+    frame = pipeline.copy()
+    structure = _structure_columns(states, clock, candles["close"].to_numpy(dtype=np.float64), atr)
+    for name in SCALE_COLUMNS:
+        frame[name] = structure[name]
+    frame["bar_index"] = np.arange(count, dtype=np.int64)
+    frame["last_relation"] = clock.last_relation
+    return frame, clock
+
+
+def swing_clock(swings, atr: np.ndarray) -> SwingClock:
+    """Last confirmed swing at each bar, and the next confirmation as a label input."""
+
+    ordered = tuple(sorted(swings, key=lambda swing: (swing.confirm_index, swing.pivot_index, swing.direction)))
+    count = int(np.asarray(atr).shape[0])
+    relations: list[str] = []
+    previous_high: float | None = None
+    previous_low: float | None = None
+    for swing in ordered:
+        if swing.direction == "up":
+            relation = swing_relation("up", swing.pivot_price, previous_high)
+            previous_high = swing.pivot_price
+        elif swing.direction == "down":
+            relation = swing_relation("down", swing.pivot_price, previous_low)
+            previous_low = swing.pivot_price
+        else:
+            raise SwingError("a swing direction is up or down")
+        relations.append(relation)
+    relation_array = np.array(relations, dtype=object)
+    confirms = np.array([swing.confirm_index for swing in ordered], dtype=np.int64)
+    directions = np.array([swing.direction for swing in ordered], dtype=object)
+    magnitudes = np.array([swing.magnitude for swing in ordered], dtype=np.float64)
+    bars = np.arange(count, dtype=np.int64)
+    last_relation = np.array([""] * count, dtype=object)
+    last_direction = np.zeros(count, dtype=np.float64)
+    bars_since = np.zeros(count, dtype=np.float64)
+    has_swing = np.zeros(count, dtype=np.float64)
+    leg_atr = np.zeros(count, dtype=np.float64)
+    next_type = np.array([""] * count, dtype=object)
+    next_confirm = np.full(count, -1, dtype=np.int64)
+    if confirms.size:
+        last_pos = np.searchsorted(confirms, bars, side="right") - 1
+        next_pos = np.searchsorted(confirms, bars, side="right")
+        known = last_pos >= 0
+        last_relation[known] = relation_array[last_pos[known]]
+        last_direction[known] = np.where(directions[last_pos[known]] == "up", 1.0, -1.0)
+        bars_since[known] = (bars[known] - confirms[last_pos[known]]).astype(np.float64)
+        has_swing[known] = 1.0
+        width = atr[confirms[last_pos[known]]]
+        size = magnitudes[last_pos[known]]
+        usable = np.isfinite(width) & (width > 0) & np.isfinite(size)
+        scaled = np.zeros(int(known.sum()), dtype=np.float64)
+        scaled[usable] = size[usable] / width[usable]
+        leg_atr[known] = scaled
+        coming = next_pos < confirms.size
+        next_type[coming] = relation_array[next_pos[coming]]
+        next_confirm[coming] = confirms[next_pos[coming]]
+    return SwingClock(
+        relations=relation_array,
+        confirms=confirms,
+        last_relation=last_relation,
+        last_direction=last_direction,
+        bars_since=bars_since,
+        has_swing=has_swing,
+        leg_atr=leg_atr,
+        next_type=next_type,
+        next_confirm=next_confirm,
+    )
+
+
+def coverage_horizon(
+    bar: np.ndarray,
+    next_confirm: np.ndarray,
+    next_type: np.ndarray,
+    train_end: int,
+    quantile: float,
+    cap: int,
+) -> tuple[int, bool]:
+    """Confirmation distance that covers the training quantile, limited by ``cap``."""
+
+    named = np.isin(next_type, NAMED_RELATIONS)
+    inside = (bar < train_end) & named & (next_confirm >= 0) & (next_confirm < train_end)
+    distance = next_confirm[inside] - bar[inside]
+    if distance.size < 5:
+        raise SwingError("the training prefix does not contain enough named swings to set a horizon")
+    raw = max(1, int(np.ceil(float(np.quantile(distance, quantile)))))
+    applied = min(raw, max(1, int(cap)))
+    return applied, applied < raw
+
+
+def assign_event_labels(
+    next_type: np.ndarray,
+    next_confirm: np.ndarray,
+    horizon: int,
+    count: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Named relation, or no swing, or an empty label when the row is excluded."""
+
+    if horizon < 1:
+        raise SwingError("the coverage horizon must be at least one bar")
+    bar = np.arange(count, dtype=np.int64)
+    label = np.array([""] * count, dtype=object)
+    label_end = np.full(count, -1, dtype=np.int64)
+    has = next_confirm >= 0
+    distance = np.zeros(count, dtype=np.int64)
+    distance[has] = next_confirm[has] - bar[has]
+    inside = has & (distance >= 1) & (distance <= horizon)
+    named = inside & np.isin(next_type, NAMED_RELATIONS)
+    observed = (bar + horizon) < count
+    quiet = observed & ~inside
+    label[named] = next_type[named]
+    label[quiet] = "no_swing"
+    label_end[named] = next_confirm[named]
+    label_end[quiet] = bar[quiet] + horizon
+    return label, label_end
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Train the next-swing classifier on stored candles.")
+    parser.add_argument("--exchange", default="binance")
+    parser.add_argument("--market", default="usdm")
+    parser.add_argument("--symbol", default="BTCUSDT")
+    parser.add_argument("--timeframe", default="15m")
+    parser.add_argument("--root", default=None)
+    parser.add_argument("--output", default="models/swing_classifier")
+    args = parser.parse_args(argv)
+    store = FeatureStore(args.root)
+    candles = store.read(args.exchange, args.market, args.symbol, args.timeframe)
+    if candles.empty:
+        raise SwingError(f"no candles stored for {args.symbol} {args.timeframe}")
+    classifier = train_swing_classifier(candles, symbol=args.symbol, timeframe=args.timeframe)
+    path = classifier.save(args.output)
+    gate = classifier.report["gate"]
+    print(f"saved {path} | gate {'pass' if gate['passed'] else 'fail'}")
+    for row in gate["scales"]:
+        print(
+            f"{row['scale']}: log loss {row['log_loss']:.4f} "
+            f"baseline {row['baseline_log_loss']:.4f} skill {row['skill']:.4f}"
+        )
+
+
+def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: SwingParams) -> dict:
+    count = len(frame)
+    train_end, cal_end, cap = _boundaries(count, params)
+    horizon, capped = coverage_horizon(
+        frame["bar_index"].to_numpy(dtype=np.int64),
+        clock.next_confirm,
+        clock.next_type,
+        train_end,
+        params.coverage_quantile,
+        cap,
+    )
+    label, label_end = assign_event_labels(clock.next_type, clock.next_confirm, horizon, count)
+    ready = np.isfinite(frame.loc[:, list(FEATURE_COLUMNS)].to_numpy(dtype=np.float64)).all(axis=1)
+    label = np.array(label, dtype=object, copy=True)
+    label[~ready] = ""
+    labeled = frame.copy()
+    labeled["label"] = label
+    labeled["label_end"] = label_end
+    masks = _block_masks(
+        labeled["bar_index"].to_numpy(dtype=np.int64),
+        label,
+        label_end,
+        train_end,
+        cal_end,
+        params.validation_fraction,
+    )
+    _require_block(labeled, masks["fit"], f"{name} fit")
+    _require_block(labeled, masks["validation"], f"{name} validation")
+    _require_block(labeled, masks["calibration"], f"{name} calibration")
+    _require_block(labeled, masks["test"], f"{name} test")
+    for block_name in ("fit", "validation", "calibration", "test"):
+        block = labeled.loc[masks[block_name]]
+        legal = legal_label_mask(block["label"].to_numpy(dtype=object), block["last_direction"].to_numpy(dtype=np.float64))
+        if not legal.all():
+            raise SwingError(f"{name} {block_name} has a label the last swing cannot be followed by")
+    y_fit = _encode(labeled.loc[masks["fit"], "label"])
+    y_validation = _encode(labeled.loc[masks["validation"], "label"])
+    y_calibration = _encode(labeled.loc[masks["calibration"], "label"])
+    y_test = _encode(labeled.loc[masks["test"], "label"])
+    x_fit = _matrix(labeled.loc[masks["fit"]])
+    x_validation = _matrix(labeled.loc[masks["validation"]])
+    x_calibration = _matrix(labeled.loc[masks["calibration"]])
+    x_test = _matrix(labeled.loc[masks["test"]])
+    weights = class_weights(y_fit, n_class=len(CLASSES), cap=params.max_class_weight)
+    booster = _fit_booster(x_fit, y_fit, x_validation, y_validation, params, weights)
+    iteration = _best_iteration(booster, params.n_estimators)
+    raw_calibration = np.asarray(booster.predict(x_calibration, num_iteration=iteration), dtype=np.float64)
+    calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    temperature = fit_temperature(raw_calibration, y_calibration, calibration_direction)
+    test_direction = labeled.loc[masks["test"], "last_direction"].to_numpy(dtype=np.float64)
+    test_relation = labeled.loc[masks["test"], "last_relation"].to_numpy(dtype=object)
+    raw_test = np.asarray(booster.predict(x_test, num_iteration=iteration), dtype=np.float64)
+    scaled_test = apply_temperature(raw_test, temperature)
+    final_test = legal_mask(scaled_test, test_direction)
+    baseline = fit_transition_baseline(
+        labeled.loc[masks["train"], "last_relation"].to_numpy(dtype=object),
+        labeled.loc[masks["train"], "last_direction"].to_numpy(dtype=np.float64),
+        labeled.loc[masks["train"], "label"].to_numpy(dtype=object),
+    )
+    baseline_test = baseline.predict(test_relation, test_direction)
+    model_loss = log_loss(y_test, final_test)
+    baseline_loss = log_loss(y_test, baseline_test)
+    predicted = np.argmax(final_test, axis=1)
+    baseline_predicted = np.argmax(baseline_test, axis=1)
+    model_metrics = classification_metrics(y_test, predicted)
+    baseline_metrics = classification_metrics(y_test, baseline_predicted)
+    raw_metrics = _probability_row(y_test, raw_test)
+    temperature_metrics = _probability_row(y_test, scaled_test)
+    final_metrics = _probability_row(y_test, final_test)
+    ece_raw, _ = expected_calibration_error(raw_test, y_test)
+    ece_temperature, _ = expected_calibration_error(scaled_test, y_test)
+    ece_final, _ = expected_calibration_error(final_test, y_test)
+    pair = clock.confirms[1:] < train_end
+    transitions = event_transitions(clock.relations[:-1][pair], clock.relations[1:][pair])
+    test_block = labeled.loc[masks["test"]]
+    scale = SCALE_BY_NAME[name]
+    report = {
+        "name": name,
+        "purpose": scale.purpose,
+        "atr_multiple": scale.atr_multiple,
+        "horizon": horizon,
+        "horizon_capped": bool(capped),
+        "coverage_quantile": params.coverage_quantile,
+        "weight_cap": params.max_class_weight,
+        "iteration": iteration,
+        "splits": {
+            "fit": _block(labeled.loc[masks["fit"]]),
+            "validation": _block(labeled.loc[masks["validation"]]),
+            "calibration": _block(labeled.loc[masks["calibration"]]),
+            "test": _block(test_block),
+            "purged_fit": int(masks["purged_fit"].sum()),
+            "purged_train": int(masks["purged_train"].sum()),
+            "purged_calibration": int(masks["purged_calibration"].sum()),
+        },
+        "event_transitions": transitions.tolist(),
+        "calibration": {
+            "temperature": temperature,
+            "log_loss_raw": raw_metrics["log_loss"],
+            "brier_raw": raw_metrics["brier"],
+            "ece_raw": ece_raw,
+            "log_loss_temperature": temperature_metrics["log_loss"],
+            "brier_temperature": temperature_metrics["brier"],
+            "ece_temperature": ece_temperature,
+            "log_loss": final_metrics["log_loss"],
+            "brier": final_metrics["brier"],
+            "ece": ece_final,
+        },
+        "test": {
+            **model_metrics,
+            "log_loss": model_loss,
+            "brier": brier_score(y_test, final_test),
+            "baseline_log_loss": baseline_loss,
+            "baseline_brier": brier_score(y_test, baseline_test),
+            "baseline_accuracy": baseline_metrics["accuracy"],
+            "baseline_balanced_accuracy": baseline_metrics["balanced_accuracy"],
+            "baseline_macro_f1": baseline_metrics["macro_f1"],
+            "skill": probability_skill(model_loss, baseline_loss),
+        },
+        "importance": _importance(booster, iteration),
+    }
+    example = {
+        "scale": name,
+        "open_time_utc": format_utc(int(test_block["open_time_ms"].iloc[-1])),
+        "last_relation": str(test_block["last_relation"].iloc[-1]),
+        "probabilities": {class_name: float(final_test[-1, CLASS_INDEX[class_name]]) for class_name in CLASSES},
+    }
+    return {
+        "booster": booster,
+        "temperature": temperature,
+        "iteration": iteration,
+        "horizon": horizon,
+        "report": report,
+        "example": example,
+    }
+
+
+def _probability_row(y_index: np.ndarray, proba: np.ndarray) -> dict:
+    return {"log_loss": log_loss(y_index, proba), "brier": brier_score(y_index, proba)}
+
+
+def _boundaries(count: int, params: SwingParams) -> tuple[int, int, int]:
+    train_end = int(count * params.train_fraction)
+    cal_end = int(count * (params.train_fraction + params.calibration_fraction))
+    if not 0 < train_end < cal_end < count:
+        raise SwingError("the sample is too short for the train, calibration, and test blocks")
+    smallest = min(train_end, cal_end - train_end, count - cal_end)
+    return train_end, cal_end, max(1, smallest // 2)
+
+
+def _block_masks(
+    bar: np.ndarray,
+    label: np.ndarray,
+    label_end: np.ndarray,
+    train_end: int,
+    cal_end: int,
+    validation_fraction: float,
+) -> dict[str, np.ndarray]:
+    labeled = np.asarray(label, dtype=object) != ""
+    train = labeled & (bar < train_end) & (label_end < train_end)
+    calibration = labeled & (bar >= train_end) & (bar < cal_end) & (label_end < cal_end)
+    test = labeled & (bar >= cal_end)
+    train_bars = np.sort(bar[train])
+    if train_bars.size < 2:
+        raise SwingError("the purged training prefix does not contain two labeled bars")
+    cut = int(train_bars.size * (1.0 - validation_fraction))
+    cut = min(max(cut, 1), train_bars.size - 1)
+    val_start = int(train_bars[cut])
+    fit = train & (label_end < val_start)
+    validation = train & (bar >= val_start)
+    return {
+        "train": train,
+        "fit": fit,
+        "validation": validation,
+        "calibration": calibration,
+        "test": test,
+        "purged_fit": train & (bar < val_start) & (label_end >= val_start),
+        "purged_train": labeled & (bar < train_end) & (label_end >= train_end),
+        "purged_calibration": labeled & (bar >= train_end) & (bar < cal_end) & (label_end >= cal_end),
+    }
+
+
+def _structure_columns(states, clock: SwingClock, close: np.ndarray, atr: np.ndarray) -> dict[str, np.ndarray]:
+    count = clock.last_direction.shape[0]
+    side = np.zeros(count, dtype=np.float64)
+    persistence = np.zeros(count, dtype=np.float64)
+    strength = np.zeros(count, dtype=np.float64)
+    bos = np.zeros(count, dtype=np.float64)
+    choch = np.zeros(count, dtype=np.float64)
+    retracement = np.zeros(count, dtype=np.float64)
+    support_dist = np.zeros(count, dtype=np.float64)
+    resistance_dist = np.zeros(count, dtype=np.float64)
+    for state in states:
+        index = state.index
+        side[index] = 1.0 if state.structure == "bullish" else -1.0 if state.structure == "bearish" else 0.0
+        persistence[index] = float(state.persistence)
+        strength[index] = float(state.strength)
+        bos[index] = 1.0 if state.bos == "up" else -1.0 if state.bos == "down" else 0.0
+        choch[index] = 1.0 if state.choch == "up" else -1.0 if state.choch == "down" else 0.0
+        if state.retracement is not None and np.isfinite(state.retracement):
+            retracement[index] = float(state.retracement)
+        width = atr[index]
+        if np.isfinite(width) and width > 0 and state.support is not None:
+            support_dist[index] = (float(close[index]) - float(state.support)) / width
+        if np.isfinite(width) and width > 0 and state.resistance is not None:
+            resistance_dist[index] = (float(state.resistance) - float(close[index])) / width
+    relation = clock.last_relation
+    columns = {
+        "structure_side": side,
+        "structure_persistence": persistence,
+        "structure_strength": strength,
+        "structure_bos": bos,
+        "structure_choch": choch,
+        "structure_retracement": retracement,
+        "has_swing": clock.has_swing,
+        "last_direction": clock.last_direction,
+        "bars_since_swing": clock.bars_since,
+        "leg_atr": clock.leg_atr,
+        "support_dist": support_dist,
+        "resistance_dist": resistance_dist,
+    }
+    for name in ("HH", "HL", "LH", "LL", "EH", "EL"):
+        columns[f"last_{name.lower()}"] = (relation == name).astype(np.float64)
+    return columns
+
+
+def _ordered_candles(candles: pd.DataFrame) -> pd.DataFrame:
+    required = ("open_time_ms", "available_at_ms", "open", "high", "low", "close", "volume")
+    missing = [name for name in required if name not in candles.columns]
+    if missing:
+        raise SwingError(f"candles are missing {', '.join(missing)}")
+    frame = candles.loc[:, list(required)].copy()
+    return frame.sort_values(["open_time_ms", "available_at_ms"], kind="mergesort").reset_index(drop=True)
+
+
+def _atr(candles: pd.DataFrame) -> np.ndarray:
+    return wilder_atr(
+        candles["high"].to_numpy(dtype=np.float64),
+        candles["low"].to_numpy(dtype=np.float64),
+        candles["close"].to_numpy(dtype=np.float64),
+        ATR_LENGTH,
+    )
+
+
+def _matrix(frame: pd.DataFrame) -> np.ndarray:
+    values = frame.loc[:, list(FEATURE_COLUMNS)].to_numpy(dtype=np.float64)
+    if values.size == 0 or not np.isfinite(values).all():
+        raise SwingError("a model row is missing a feature")
+    return values
+
+
+def _encode(labels: pd.Series) -> np.ndarray:
+    names = labels.to_numpy(dtype=object)
+    index = np.full(names.shape[0], -1, dtype=np.int64)
+    for name, slot in CLASS_INDEX.items():
+        index[names == name] = slot
+    if index.size == 0 or np.any(index < 0):
+        raise SwingError("a label is outside the swing classes")
+    return index
+
+
+def _require_block(frame: pd.DataFrame, mask: np.ndarray, name: str) -> None:
+    block = frame.loc[mask]
+    if block.empty:
+        raise SwingError(f"the {name} block has no labeled rows")
+    present = set(block["label"].astype(str))
+    if len(present) < 2 and name.endswith("fit"):
+        raise SwingError(f"the {name} block has fewer than two classes")
+    _matrix(block)
+
+
+def _block(frame: pd.DataFrame) -> dict:
+    labels = frame["label"].to_numpy(dtype=object)
+    opens = frame["open_time_ms"].to_numpy(dtype=np.int64)
+    return {
+        "rows": int(len(frame)),
+        "first_bar": int(frame["bar_index"].iloc[0]),
+        "last_bar": int(frame["bar_index"].iloc[-1]),
+        "max_label_end": int(frame["label_end"].max()),
+        "first_open_time_utc": format_utc(int(opens[0])),
+        "last_open_time_utc": format_utc(int(opens[-1])),
+        "class_share": {name: float(np.mean(labels == name)) for name in CLASSES},
+    }
+
+
+def _fit_booster(
+    x_train: np.ndarray,
+    y_train: np.ndarray,
+    x_valid: np.ndarray,
+    y_valid: np.ndarray,
+    params: SwingParams,
+    weights: np.ndarray,
+) -> lgb.Booster:
+    names = list(FEATURE_COLUMNS)
+    train = lgb.Dataset(x_train, label=y_train, weight=weights, feature_name=names, free_raw_data=False)
+    valid = lgb.Dataset(x_valid, label=y_valid, reference=train, feature_name=names, free_raw_data=False)
+    return lgb.train(
+        {
+            "objective": "multiclass",
+            "num_class": len(CLASSES),
+            "metric": "multi_logloss",
+            "learning_rate": params.learning_rate,
+            "num_leaves": params.num_leaves,
+            "min_child_samples": params.min_child_samples,
+            "feature_fraction": 0.9,
+            "bagging_fraction": 0.9,
+            "bagging_freq": 1,
+            "lambda_l2": 1.0,
+            "seed": params.seed,
+            "bagging_seed": params.seed,
+            "feature_fraction_seed": params.seed,
+            "verbosity": -1,
+            "force_col_wise": True,
+            "num_threads": 0,
+        },
+        train,
+        num_boost_round=params.n_estimators,
+        valid_sets=[valid],
+        valid_names=["validation"],
+        callbacks=[
+            lgb.early_stopping(params.early_stopping_rounds, verbose=False),
+            lgb.log_evaluation(period=0),
+        ],
+    )
+
+
+def _best_iteration(booster: lgb.Booster, fallback: int) -> int:
+    iteration = int(booster.best_iteration or 0)
+    if iteration < 1:
+        return int(fallback)
+    return iteration
+
+
+def _importance(booster: lgb.Booster, iteration: int) -> list[dict]:
+    gain = booster.feature_importance(importance_type="gain", iteration=iteration).astype(np.float64)
+    total = float(gain.sum()) or 1.0
+    order = np.argsort(-gain)
+    return [
+        {"feature": FEATURE_COLUMNS[int(index)], "gain_share": float(gain[int(index)] / total)}
+        for index in order
+        if gain[int(index)] > 0
+    ]
+
+
+if __name__ == "__main__":
+    main()

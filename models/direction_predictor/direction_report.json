@@ -1,0 +1,1036 @@
+{
+  "predictor_version": "1.0.0",
+  "predictor_name": "SmartBS Direction Predictor",
+  "feature_spec_version": "1.0.0",
+  "condition_names": [
+    "p_bear_trending",
+    "p_bull_trending",
+    "p_high_volatility_range"
+  ],
+  "label_formula": "r_h(t) = (close[t+h] - close[t]) / ATR[t]; ATR is Wilder ATR known at t; up if r_h >= band, down if r_h <= -band, otherwise sideways",
+  "horizons": [
+    4,
+    8,
+    16,
+    32,
+    64
+  ],
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "band": 0.5,
+  "regime_path": "models/regime_detector",
+  "tcn_path": "models/temporal_cnn",
+  "reference_condition": "p_low_volatility_range",
+  "protocol": {
+    "selection": "validation MAE",
+    "hurdle": 1.0,
+    "hurdles_evaluated": [
+      1.0
+    ],
+    "min_trades": 30,
+    "tcn_role": "supporting",
+    "bootstrap_draws": 1000,
+    "bootstrap_block": 10,
+    "bootstrap_quantile": 0.05
+  },
+  "series": {
+    "symbol": "BTCUSDT",
+    "timeframe": "15m",
+    "rows": 243744,
+    "first_open_time_utc": "2019-12-31T00:00:00Z",
+    "last_open_time_utc": "2026-12-12T23:45:00Z"
+  },
+  "costs": {
+    "spread_bps": 1.0,
+    "commission_bps": 4.0,
+    "slippage_bps": 1.0,
+    "funding_rate": 0.0001,
+    "funding_interval_ms": 28800000,
+    "ambiguity": "worst",
+    "round_trip": 0.0011
+  },
+  "deployment": {
+    "horizons": [
+      32
+    ],
+    "test_net_sum": -0.16159161455265098,
+    "precommitted_net_sum": -0.6157570653873532
+  },
+  "horizons_report": [
+    {
+      "horizon": 4,
+      "purged_train": 4,
+      "purged_validation": 4,
+      "train_rows": 170107,
+      "validation_rows": 36558,
+      "test_rows": 36558,
+      "return_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 1.0132821036528776,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 1.0144141295311333,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 1.013935206913187,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 1.0134529096869853,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 1.0133028827838444,
+          "target": "return"
+        },
+        {
+          "kind": "tcn",
+          "penalty": null,
+          "validation_mae": 1.0143810989666517,
+          "target": "return",
+          "eligible": false
+        }
+      ],
+      "selected_return": {
+        "kind": "constant",
+        "penalty": null,
+        "validation_mae": 1.0132821036528776
+      },
+      "volatility_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 0.6773938126258464,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 0.6739763977492577,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 0.6739748597134296,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 0.6764427110602896,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 0.6772808133992814,
+          "target": "absolute residual"
+        }
+      ],
+      "selected_volatility": {
+        "kind": "ridge",
+        "penalty": 1.0,
+        "reference_horizon": null,
+        "validation_mae": 0.6739748597134296
+      },
+      "probability_scale": 1.0,
+      "probability_scales": [
+        {
+          "scale": 0.5,
+          "validation_log_loss": 1.3068376370062684
+        },
+        {
+          "scale": 0.75,
+          "validation_log_loss": 1.1397661570205782
+        },
+        {
+          "scale": 1.0,
+          "validation_log_loss": 1.098983134643435
+        },
+        {
+          "scale": 1.5,
+          "validation_log_loss": 1.1126501448924653
+        },
+        {
+          "scale": 2.0,
+          "validation_log_loss": 1.1548611328701084
+        },
+        {
+          "scale": 3.0,
+          "validation_log_loss": 1.2408854766926385
+        }
+      ],
+      "residual_quantiles": {
+        "q10": -1.4689192808032392,
+        "q50": -0.0007866511149472562,
+        "q90": 1.4561980490919322
+      },
+      "hurdle": null,
+      "validation_book": {
+        "trades": 0,
+        "net_per_trade": null,
+        "bootstrap_lower": null,
+        "net_sum": 0.0,
+        "deployed": false
+      },
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.020826362210856448
+        }
+      ],
+      "test": {
+        "rows": 36558,
+        "mae": 1.0228851232854261,
+        "constant_mae": 1.0228851232854261,
+        "supporting_mae": 1.0235191315057017,
+        "volatility_mae": 0.7023563374740222,
+        "log_loss": 1.0954332908453113,
+        "brier": 0.6644907779549827,
+        "balanced_accuracy": 0.3383902768859152,
+        "pinball": {
+          "q10": 0.27020347421669094,
+          "q50": 0.5114350182933013,
+          "q90": 0.25947890563556186
+        },
+        "models": [
+          {
+            "model": "direction",
+            "decisions": 9140,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "precommitted",
+            "decisions": 9140,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "constant",
+            "decisions": 9140,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "tcn",
+            "decisions": 9140,
+            "trades": 16,
+            "hit_rate": 0.3125,
+            "gross_sum": -0.03516181130352897,
+            "net_sum": -0.05266181130352898
+          },
+          {
+            "model": "flat",
+            "decisions": 9140,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "horizon": 8,
+      "purged_train": 8,
+      "purged_validation": 8,
+      "train_rows": 170103,
+      "validation_rows": 36554,
+      "test_rows": 36554,
+      "return_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 1.4639252891596461,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 1.4663059708808615,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 1.4653370615339496,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 1.4642830122554,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 1.4639689149868818,
+          "target": "return"
+        },
+        {
+          "kind": "tcn",
+          "penalty": null,
+          "validation_mae": 1.4685912539992099,
+          "target": "return",
+          "eligible": false
+        }
+      ],
+      "selected_return": {
+        "kind": "constant",
+        "penalty": null,
+        "validation_mae": 1.4639252891596461
+      },
+      "volatility_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 1.0010271098105656,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 0.9975233903392247,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 0.996944438542131,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 0.9997986244455922,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 1.0008763084909134,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "scaled",
+          "penalty": null,
+          "reference_horizon": 4,
+          "validation_mae": 0.9908244479480155,
+          "target": "absolute residual"
+        }
+      ],
+      "selected_volatility": {
+        "kind": "scaled",
+        "penalty": null,
+        "reference_horizon": 4,
+        "validation_mae": 0.9908244479480155
+      },
+      "probability_scale": 1.0,
+      "probability_scales": [
+        {
+          "scale": 0.5,
+          "validation_log_loss": 1.231437327053113
+        },
+        {
+          "scale": 0.75,
+          "validation_log_loss": 1.1139579640244799
+        },
+        {
+          "scale": 1.0,
+          "validation_log_loss": 1.0853009833454865
+        },
+        {
+          "scale": 1.5,
+          "validation_log_loss": 1.094091485778469
+        },
+        {
+          "scale": 2.0,
+          "validation_log_loss": 1.1233225231418702
+        },
+        {
+          "scale": 3.0,
+          "validation_log_loss": 1.1854481754593689
+        }
+      ],
+      "residual_quantiles": {
+        "q10": -1.5013852405763402,
+        "q50": -0.00199137942899995,
+        "q90": 1.4803458285117546
+      },
+      "hurdle": null,
+      "validation_book": {
+        "trades": 0,
+        "net_per_trade": null,
+        "bootstrap_lower": null,
+        "net_sum": 0.0,
+        "deployed": false
+      },
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.04146877315102678
+        }
+      ],
+      "test": {
+        "rows": 36554,
+        "mae": 1.4793414936467666,
+        "constant_mae": 1.4793414936467666,
+        "supporting_mae": 1.4809542654384846,
+        "volatility_mae": 1.03398505622126,
+        "log_loss": 1.0874006523611057,
+        "brier": 0.6595480786008928,
+        "balanced_accuracy": 0.3335208625013239,
+        "pinball": {
+          "q10": 0.4006007906630249,
+          "q50": 0.7396436782284664,
+          "q90": 0.3809487281572275
+        },
+        "models": [
+          {
+            "model": "direction",
+            "decisions": 4570,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "precommitted",
+            "decisions": 4570,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "constant",
+            "decisions": 4570,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "tcn",
+            "decisions": 4570,
+            "trades": 95,
+            "hit_rate": 0.5157894736842106,
+            "gross_sum": 0.05740947717105933,
+            "net_sum": -0.04669052282894066
+          },
+          {
+            "model": "flat",
+            "decisions": 4570,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "horizon": 16,
+      "purged_train": 16,
+      "purged_validation": 16,
+      "train_rows": 170095,
+      "validation_rows": 36546,
+      "test_rows": 36546,
+      "return_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 2.138746003508301,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 2.1444928746131273,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 2.1420869516502083,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 2.1395804862656393,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 2.1388432791194587,
+          "target": "return"
+        }
+      ],
+      "selected_return": {
+        "kind": "constant",
+        "penalty": null,
+        "validation_mae": 2.138746003508301
+      },
+      "volatility_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 1.511350686607811,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 1.5120786695718789,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 1.5067888161254548,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 1.509145884035395,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 1.5110450564841027,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "scaled",
+          "penalty": null,
+          "reference_horizon": 4,
+          "validation_mae": 1.4816484295188295,
+          "target": "absolute residual"
+        }
+      ],
+      "selected_volatility": {
+        "kind": "scaled",
+        "penalty": null,
+        "reference_horizon": 4,
+        "validation_mae": 1.4816484295188295
+      },
+      "probability_scale": 1.0,
+      "probability_scales": [
+        {
+          "scale": 0.5,
+          "validation_log_loss": 1.1440474635296825
+        },
+        {
+          "scale": 0.75,
+          "validation_log_loss": 1.0657863097170508
+        },
+        {
+          "scale": 1.0,
+          "validation_log_loss": 1.0465334464141323
+        },
+        {
+          "scale": 1.5,
+          "validation_log_loss": 1.0536639299748125
+        },
+        {
+          "scale": 2.0,
+          "validation_log_loss": 1.0750399516102656
+        },
+        {
+          "scale": 3.0,
+          "validation_log_loss": 1.1202182163283612
+        }
+      ],
+      "residual_quantiles": {
+        "q10": -1.567786963322356,
+        "q50": -0.011200177070943569,
+        "q90": 1.558646184649534
+      },
+      "hurdle": null,
+      "validation_book": {
+        "trades": 4,
+        "net_per_trade": -0.0003507912416371218,
+        "bootstrap_lower": -0.0003507912416371218,
+        "net_sum": -0.0014031649665484872,
+        "deployed": false
+      },
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.08354881582187478
+        }
+      ],
+      "test": {
+        "rows": 36546,
+        "mae": 2.1755852994031133,
+        "constant_mae": 2.1755852994031133,
+        "supporting_mae": null,
+        "volatility_mae": 1.5468001844385202,
+        "log_loss": 1.0522934442811018,
+        "brier": 0.6387102823776982,
+        "balanced_accuracy": 0.3333333333333333,
+        "pinball": {
+          "q10": 0.6035726728715924,
+          "q50": 1.087465711450023,
+          "q90": 0.5682211964888957
+        },
+        "models": [
+          {
+            "model": "direction",
+            "decisions": 2285,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "precommitted",
+            "decisions": 2285,
+            "trades": 11,
+            "hit_rate": 0.36363636363636365,
+            "gross_sum": -0.13372237352793306,
+            "net_sum": -0.14642237352793308
+          },
+          {
+            "model": "constant",
+            "decisions": 2285,
+            "trades": 11,
+            "hit_rate": 0.36363636363636365,
+            "gross_sum": -0.13372237352793306,
+            "net_sum": -0.14642237352793308
+          },
+          {
+            "model": "tcn",
+            "decisions": null,
+            "trades": null,
+            "hit_rate": null,
+            "gross_sum": null,
+            "net_sum": null
+          },
+          {
+            "model": "flat",
+            "decisions": 2285,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "horizon": 32,
+      "purged_train": 32,
+      "purged_validation": 32,
+      "train_rows": 170079,
+      "validation_rows": 36530,
+      "test_rows": 36530,
+      "return_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 3.1915817579688315,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 3.204953171892477,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 3.1988927424159885,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 3.1931684637378357,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 3.191754925187475,
+          "target": "return"
+        }
+      ],
+      "selected_return": {
+        "kind": "constant",
+        "penalty": null,
+        "validation_mae": 3.1915817579688315
+      },
+      "volatility_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 2.26990944863959,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 2.270435243622609,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 2.25975285689543,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 2.2648123339868214,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 2.2692042115410085,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "scaled",
+          "penalty": null,
+          "reference_horizon": 4,
+          "validation_mae": 2.2009549925530654,
+          "target": "absolute residual"
+        }
+      ],
+      "selected_volatility": {
+        "kind": "scaled",
+        "penalty": null,
+        "reference_horizon": 4,
+        "validation_mae": 2.2009549925530654
+      },
+      "probability_scale": 1.0,
+      "probability_scales": [
+        {
+          "scale": 0.5,
+          "validation_log_loss": 1.064682170790707
+        },
+        {
+          "scale": 0.75,
+          "validation_log_loss": 1.005781992492628
+        },
+        {
+          "scale": 1.0,
+          "validation_log_loss": 0.9887551451918858
+        },
+        {
+          "scale": 1.5,
+          "validation_log_loss": 0.9891330146300887
+        },
+        {
+          "scale": 2.0,
+          "validation_log_loss": 1.0016654987178106
+        },
+        {
+          "scale": 3.0,
+          "validation_log_loss": 1.0293971435175653
+        }
+      ],
+      "residual_quantiles": {
+        "q10": -1.6560315146769795,
+        "q50": -0.029781079301248983,
+        "q90": 1.687974170524644
+      },
+      "hurdle": 1.0,
+      "validation_book": {
+        "trades": 73,
+        "net_per_trade": 0.002100735618332999,
+        "bootstrap_lower": -0.0019515892673034913,
+        "net_sum": 0.15335370013830896,
+        "deployed": true
+      },
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.1756038102676463
+        }
+      ],
+      "test": {
+        "rows": 36530,
+        "mae": 3.194779404897852,
+        "constant_mae": 3.194779404897852,
+        "supporting_mae": null,
+        "volatility_mae": 2.266662090493736,
+        "log_loss": 1.0044117128867545,
+        "brier": 0.6127359808358862,
+        "balanced_accuracy": 0.3333333333333333,
+        "pinball": {
+          "q10": 0.8801068690177125,
+          "q50": 1.5954521164286697,
+          "q90": 0.8341021509896338
+        },
+        "models": [
+          {
+            "model": "direction",
+            "decisions": 1142,
+            "trades": 55,
+            "hit_rate": 0.4909090909090909,
+            "gross_sum": -0.09559161455265096,
+            "net_sum": -0.16159161455265098
+          },
+          {
+            "model": "precommitted",
+            "decisions": 1142,
+            "trades": 55,
+            "hit_rate": 0.4909090909090909,
+            "gross_sum": -0.09559161455265096,
+            "net_sum": -0.16159161455265098
+          },
+          {
+            "model": "constant",
+            "decisions": 1142,
+            "trades": 55,
+            "hit_rate": 0.4909090909090909,
+            "gross_sum": -0.09559161455265096,
+            "net_sum": -0.16159161455265098
+          },
+          {
+            "model": "tcn",
+            "decisions": null,
+            "trades": null,
+            "hit_rate": null,
+            "gross_sum": null,
+            "net_sum": null
+          },
+          {
+            "model": "flat",
+            "decisions": 1142,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "horizon": 64,
+      "purged_train": 64,
+      "purged_validation": 64,
+      "train_rows": 170047,
+      "validation_rows": 36498,
+      "test_rows": 36498,
+      "return_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 4.714774360613711,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 4.737599012931302,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 4.728403369258464,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 4.718284600402433,
+          "target": "return"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 4.715196761573347,
+          "target": "return"
+        }
+      ],
+      "selected_return": {
+        "kind": "constant",
+        "penalty": null,
+        "validation_mae": 4.714774360613711
+      },
+      "volatility_selection": [
+        {
+          "kind": "constant",
+          "penalty": null,
+          "validation_mae": 3.3664476898341205,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 0.1,
+          "validation_mae": 3.3791065992521743,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 1.0,
+          "validation_mae": 3.3519810918171125,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 10.0,
+          "validation_mae": 3.3571447400494034,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "ridge",
+          "penalty": 100.0,
+          "validation_mae": 3.365124695505984,
+          "target": "absolute residual"
+        },
+        {
+          "kind": "scaled",
+          "penalty": null,
+          "reference_horizon": 4,
+          "validation_mae": 3.221624858632175,
+          "target": "absolute residual"
+        }
+      ],
+      "selected_volatility": {
+        "kind": "scaled",
+        "penalty": null,
+        "reference_horizon": 4,
+        "validation_mae": 3.221624858632175
+      },
+      "probability_scale": 1.0,
+      "probability_scales": [
+        {
+          "scale": 0.5,
+          "validation_log_loss": 0.9807956098241548
+        },
+        {
+          "scale": 0.75,
+          "validation_log_loss": 0.9419543761956576
+        },
+        {
+          "scale": 1.0,
+          "validation_log_loss": 0.9311178550988829
+        },
+        {
+          "scale": 1.5,
+          "validation_log_loss": 0.9322929579068899
+        },
+        {
+          "scale": 2.0,
+          "validation_log_loss": 0.9412334287086119
+        },
+        {
+          "scale": 3.0,
+          "validation_log_loss": 0.9614098320936285
+        }
+      ],
+      "residual_quantiles": {
+        "q10": -1.816075831477964,
+        "q50": -0.04459950469285571,
+        "q90": 1.8399229136708
+      },
+      "hurdle": null,
+      "validation_book": {
+        "trades": 250,
+        "net_per_trade": -0.0009522941479183548,
+        "bootstrap_lower": -0.0027707435760252995,
+        "net_sum": -0.23807353697958872,
+        "deployed": false
+      },
+      "coefficients": [
+        {
+          "name": "intercept",
+          "weight": 0.35107105911071795
+        }
+      ],
+      "test": {
+        "rows": 36498,
+        "mae": 4.713743875856701,
+        "constant_mae": 4.713743875856701,
+        "supporting_mae": null,
+        "volatility_mae": 3.2543016242134817,
+        "log_loss": 0.9429988811477862,
+        "brier": 0.5830059061976697,
+        "balanced_accuracy": 0.3333333333333333,
+        "pinball": {
+          "q10": 1.248511396543873,
+          "q50": 2.3511714983571315,
+          "q90": 1.2257128482028625
+        },
+        "models": [
+          {
+            "model": "direction",
+            "decisions": 571,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          },
+          {
+            "model": "precommitted",
+            "decisions": 571,
+            "trades": 238,
+            "hit_rate": 0.5210084033613446,
+            "gross_sum": 0.0016569226932308945,
+            "net_sum": -0.3077430773067692
+          },
+          {
+            "model": "constant",
+            "decisions": 571,
+            "trades": 238,
+            "hit_rate": 0.5210084033613446,
+            "gross_sum": 0.0016569226932308945,
+            "net_sum": -0.3077430773067692
+          },
+          {
+            "model": "tcn",
+            "decisions": null,
+            "trades": null,
+            "hit_rate": null,
+            "gross_sum": null,
+            "net_sum": null
+          },
+          {
+            "model": "flat",
+            "decisions": 571,
+            "trades": 0,
+            "hit_rate": null,
+            "gross_sum": 0.0,
+            "net_sum": 0.0
+          }
+        ]
+      }
+    }
+  ]
+}

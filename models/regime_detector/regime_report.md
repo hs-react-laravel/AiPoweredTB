@@ -65,32 +65,32 @@ Test confusion, rows are the HMM state's majority rule and columns are the super
 
 ## 4-state HMM
 
-Regime names come from the training means: the highest-volatility state is selloff or rally according to the sign of its mean return, the lowest-volatility state is quiet, and the remaining states are ordered by trend strength. The majority rule is the bar-by-bar label that occurs most often inside the state. Means are those training rows.
+Four states are named from the training means. The strongest positive trend is bull trending and the strongest negative trend is bear trending. Of the other two, the lower realized volatility is the low-volatility range and the higher one is the high-volatility range. The majority rule is the bar-by-bar label that occurs most often inside the state. Means are those training rows.
 
 | state | regime | majority rule | rows | mean log return | mean realized vol | mean trend strength | mean log volume ratio | persistence | expected bars |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | selloff | downtrend | 22619 | -6.727e-05 | 0.0069 | -0.0597 | -0.1640 | 0.963 | 26.8028 |
-| 1 | drift | range | 54590 | 8.73e-07 | 0.0020 | 0.0321 | -0.1618 | 0.954 | 21.5651 |
-| 2 | uptrend | uptrend | 49232 | 6.619e-05 | 0.0034 | 0.0792 | -0.2287 | 0.959 | 24.1986 |
-| 3 | quiet | range | 44155 | 1.442e-05 | 0.0011 | 0.0402 | -0.1527 | 0.974 | 39.1495 |
+| 0 | bear_trending | downtrend | 22619 | -6.727e-05 | 0.0069 | -0.0597 | -0.1640 | 0.963 | 26.8028 |
+| 1 | high_volatility_range | range | 54590 | 8.73e-07 | 0.0020 | 0.0321 | -0.1618 | 0.954 | 21.5651 |
+| 2 | bull_trending | uptrend | 49232 | 6.619e-05 | 0.0034 | 0.0792 | -0.2287 | 0.959 | 24.1986 |
+| 3 | low_volatility_range | range | 44155 | 1.442e-05 | 0.0011 | 0.0402 | -0.1527 | 0.974 | 39.1495 |
 
 Training transition matrix. Rows are the current state and columns are the next state.
 
-| | selloff | drift | uptrend | quiet |
+| | bear_trending | high_volatility_range | bull_trending | low_volatility_range |
 | --- | ---: | ---: | ---: | ---: |
-| selloff | 0.9627 | 0.000872 | 0.0364 | 2.071e-07 |
-| drift | 0.0035 | 0.9536 | 0.0218 | 0.0210 |
-| uptrend | 0.0112 | 0.0297 | 0.9587 | 0.0005029 |
-| quiet | 0.0015 | 0.0229 | 0.0012 | 0.9745 |
+| bear_trending | 0.9627 | 0.000872 | 0.0364 | 2.071e-07 |
+| high_volatility_range | 0.0035 | 0.9536 | 0.0218 | 0.0210 |
+| bull_trending | 0.0112 | 0.0297 | 0.9587 | 0.0005029 |
+| low_volatility_range | 0.0015 | 0.0229 | 0.0012 | 0.9745 |
 
 Mean run length of the filtered path, in bars:
 
 | state | regime | train | test | stationary |
 | ---: | --- | ---: | ---: | ---: |
-| 0 | selloff | 17.1616 | 11.1789 | 0.127 |
-| 1 | drift | 16.1604 | 17.0714 | 0.318 |
-| 2 | uptrend | 18.5431 | 18.1113 | 0.287 |
-| 3 | quiet | 26.4560 | 30.3327 | 0.268 |
+| 0 | bear_trending | 17.1616 | 11.1789 | 0.127 |
+| 1 | high_volatility_range | 16.1604 | 17.0714 | 0.318 |
+| 2 | bull_trending | 18.5431 | 18.1113 | 0.287 |
+| 3 | low_volatility_range | 26.4560 | 30.3327 | 0.268 |
 
 Test confusion, rows are the HMM state's majority rule and columns are the supervised prediction.
 
@@ -103,4 +103,21 @@ Test confusion, rows are the HMM state's majority rule and columns are the super
 
 ## Holdout
 
-State probabilities on a bar use only observations through that close. The transition matrix is the one fit on the training prefix. The test agreement numbers above are computed once, after the models were fit.
+State probabilities on a bar are the forward filter: observations through that close. A forward-backward smooth would use later bars and is not used. The transition matrix is the one fit on the training prefix. The test agreement numbers above are computed once, after the models were fit.
+
+## Later experiment
+
+The Gaussian HMM duration is geometric. A hidden semi-Markov model with an explicit duration distribution is the later experiment and is not fit here.
+
+## Swing forecast
+
+The target is the direction of the next confirmed intermediate swing. Training rows whose label window reaches the test block are purged. The regime model adds the filtered state probabilities to the same observations. Neither model sees a smoothed probability.
+
+Purged training rows: 43. Kept training rows: 170553. Test rows: 73109.
+
+| model | log loss | accuracy |
+| --- | ---: | ---: |
+| observations | 0.5010 | 0.754 |
+| observations plus filtered regime | 0.5011 | 0.754 |
+
+The filtered regime probabilities do not lower the test log loss.

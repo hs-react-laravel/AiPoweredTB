@@ -9,13 +9,16 @@ import pytest
 from features.spec import FeatureParams, output_columns
 from ml.trend_scanner import (
     FEATURE_COLUMNS,
+    STRUCTURE_COLUMNS,
     TrendScanError,
     TrendScanParams,
     apply_temperature,
+    class_frequency_baseline,
     classification_metrics,
     ema_trend,
     expected_calibration_error,
     fit_temperature,
+    persistence_labels,
     ribbon_trend,
     split_samples,
     train_trend_scanner,
@@ -24,9 +27,10 @@ from ml.trend_scanner import (
 from ml.trend_scanner import assemble_frame
 
 
-def test_model_features_are_pipeline_columns():
+def test_model_features_are_pipeline_columns_plus_structure():
     columns = set(output_columns(FeatureParams()))
-    assert set(FEATURE_COLUMNS) <= columns
+    assert set(FEATURE_COLUMNS) - set(STRUCTURE_COLUMNS) <= columns
+    assert set(STRUCTURE_COLUMNS) <= set(FEATURE_COLUMNS)
     assert "leap_d" in FEATURE_COLUMNS
     assert "leap_d_z" not in FEATURE_COLUMNS
 
@@ -57,6 +61,22 @@ def test_scaled_return_picks_the_strongest_horizon_and_the_short_tie():
     bear = trend_labels(down, np.full(5, 0.01), (1, 4), z_min=1.0)
     assert bear.loc[0, "label"] == -1
     assert bear.loc[0, "strength"] < 0
+
+
+def test_persistence_uses_the_completed_move_and_frequency_repeats_the_mode():
+    close = np.array([100.0, 110.0, 120.0, 130.0, 140.0])
+    vol = np.full(5, 0.01)
+    persisted = persistence_labels(close, vol, (4, 1), z_min=1.0)
+    # The full rise beats the last step, so the longer completed window is the persistent trend.
+    assert persisted.loc[4, "horizon"] == 4
+    assert persisted.loc[4, "strength"] == pytest.approx(math.log(1.4) / 0.02)
+    assert persisted.loc[4, "label"] == 1
+    assert math.isnan(persisted.loc[3, "label"])
+    changed = close.copy()
+    changed[4] = 100.0
+    untouched = persistence_labels(changed, vol, (4, 1), z_min=1.0)
+    assert math.isnan(untouched.loc[3, "label"])
+    assert class_frequency_baseline(np.array([-1, -1, 0, 1]), 3).tolist() == [-1, -1, -1]
 
 
 def test_rules_use_an_atr_band_and_stack_depth():
@@ -150,13 +170,23 @@ def test_scanner_trains_calibrates_and_reloads(tmp_path):
     assert report["test"]["model"]["balanced_accuracy"] >= 0
     assert 0 <= report["calibration"]["ece_after"] <= 1
     assert report["calibration"]["temperature"] > 0
-    assert set(report["test"]["baselines"]) == {"ema", "ribbon_depth", "ribbon_full"}
+    assert set(report["test"]["baselines"]) == {
+        "ema",
+        "ribbon_depth",
+        "ribbon_full",
+        "class_frequency",
+        "trend_persistence",
+    }
+    assert 0 <= report["gate"]["ece"] <= 1
+    assert report["gate"]["macro_f1"] == pytest.approx(report["test"]["model"]["macro_f1"])
     prediction = scanner.predict(candles)
     ready = prediction["trend"].notna()
     assert ready.any()
     probabilities = prediction.loc[ready, ["p_bearish", "p_neutral", "p_bullish"]].to_numpy()
     assert probabilities.sum(axis=1) == pytest.approx(np.ones(ready.sum()))
     assert set(prediction.loc[ready, "trend"].unique()) <= {-1.0, 0.0, 1.0}
+    assert set(prediction.loc[ready, "horizon"].unique()) <= set(scan.horizons)
+    assert prediction.loc[ready, "persistence"].between(0.0, 1.0).all()
     assert pd.notna(prediction["trend"].iloc[-1])
 
     path = scanner.save(tmp_path / "scanner")

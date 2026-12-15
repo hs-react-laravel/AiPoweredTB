@@ -1,5 +1,5 @@
 {
-  "scanner_version": "1.0.0",
+  "scanner_version": "1.1.0",
   "feature_spec_version": "1.0.0",
   "feature_params": {
     "ema_length": 20,
@@ -32,6 +32,7 @@
     "num_leaves": 31,
     "min_child_samples": 80,
     "early_stopping_rounds": 40,
+    "validation_fraction": 0.15,
     "seed": 7
   },
   "feature_columns": [
@@ -58,7 +59,21 @@
     "momentum_z",
     "atr_pct_z",
     "realized_vol_z",
-    "volume_ratio_z"
+    "volume_ratio_z",
+    "structure_side",
+    "structure_persistence",
+    "structure_strength",
+    "structure_bos",
+    "structure_choch",
+    "structure_retracement"
+  ],
+  "structure_columns": [
+    "structure_side",
+    "structure_persistence",
+    "structure_strength",
+    "structure_bos",
+    "structure_choch",
+    "structure_retracement"
   ],
   "label_formula": "z_h(t) = log(close[t+h] / close[t]) / (realized_vol[t] * sqrt(h)); h* = argmax |z_h| with the shortest horizon winning a tie; strength = z_h*; bullish if strength >= z_min, bearish if strength <= -z_min, else neutral",
   "class_order": [
@@ -66,7 +81,9 @@
     "neutral",
     "bullish"
   ],
-  "temperature": 0.9849032164286174,
-  "classifier_best_iteration": 43,
-  "strength": "P(bullish) - P(bearish) after temperature scaling"
+  "temperature": 1.0378852387070594,
+  "classifier_best_iteration": 46,
+  "horizon_best_iteration": 21,
+  "strength": "P(bullish) - P(bearish) after temperature scaling",
+  "persistence": "probability of the backward-scan class"
 }

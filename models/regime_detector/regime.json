@@ -79,20 +79,20 @@
         "quiet",
         "selloff"
       ],
-      "log_likelihood": -707696.0015122412,
-      "bic": 1415994.3556978377,
+      "log_likelihood": -707696.0015128067,
+      "bic": 1415994.3556989687,
       "converged": true
     },
     {
       "states": 4,
       "names": [
-        "selloff",
-        "drift",
-        "uptrend",
-        "quiet"
+        "bear_trending",
+        "high_volatility_range",
+        "bull_trending",
+        "low_volatility_range"
       ],
-      "log_likelihood": -656313.3222752891,
-      "bic": 1313481.9853467427,
+      "log_likelihood": -656313.3222753587,
+      "bic": 1313481.985346882,
       "converged": true
     }
   ]

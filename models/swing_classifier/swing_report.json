@@ -1,0 +1,1075 @@
+{
+  "swing_version": "1.0.0",
+  "swing_name": "SmartBS Swing Classifier",
+  "feature_spec_version": "1.0.0",
+  "generated_at_utc": "2026-12-15T16:40:57Z",
+  "label": {
+    "rule": "The label is the HH, HL, LH, or LL relation of the next confirmed swing when that swing confirms within the coverage horizon. The horizon is the ceiling of the chosen quantile of confirmation distances whose swing confirms inside the training prefix. A fully observed horizon with no named swing is no swing. Rows whose horizon runs past the last bar are dropped. A training row is kept only when its label end is strictly before the next block.",
+    "classes": [
+      "HH",
+      "HL",
+      "LH",
+      "LL",
+      "no_swing"
+    ],
+    "coverage_quantile": 0.9
+  },
+  "series": {
+    "symbol": "BTCUSDT",
+    "timeframe": "15m",
+    "rows": 243744,
+    "first_open_time_utc": "2019-12-31T00:00:00Z",
+    "last_open_time_utc": "2026-12-12T23:45:00Z"
+  },
+  "scales": [
+    {
+      "name": "micro",
+      "purpose": "entry timing",
+      "atr_multiple": 1.0,
+      "horizon": 9,
+      "horizon_capped": false,
+      "coverage_quantile": 0.9,
+      "weight_cap": 10.0,
+      "iteration": 294,
+      "splits": {
+        "fit": {
+          "rows": 144423,
+          "first_bar": 494,
+          "last_bar": 145106,
+          "max_label_end": 145107,
+          "first_open_time_utc": "2020-01-05T03:30:00Z",
+          "last_open_time_utc": "2024-02-19T12:30:00Z",
+          "class_share": {
+            "HH": 0.2509226369761049,
+            "HL": 0.2137540419462274,
+            "LH": 0.22492262312789515,
+            "LL": 0.21246615843736802,
+            "no_swing": 0.09793453951240454
+          }
+        },
+        "validation": {
+          "rows": 25487,
+          "first_bar": 145110,
+          "last_bar": 170617,
+          "max_label_end": 170618,
+          "first_open_time_utc": "2024-02-19T13:30:00Z",
+          "last_open_time_utc": "2024-11-11T06:15:00Z",
+          "class_share": {
+            "HH": 0.2565621689488759,
+            "HL": 0.21924902891670264,
+            "LH": 0.21465845332914818,
+            "LL": 0.2125397261348923,
+            "no_swing": 0.09699062267038099
+          }
+        },
+        "calibration": {
+          "rows": 36550,
+          "first_bar": 170620,
+          "last_bar": 207178,
+          "max_label_end": 207179,
+          "first_open_time_utc": "2024-11-11T07:00:00Z",
+          "last_open_time_utc": "2025-11-27T02:30:00Z",
+          "class_share": {
+            "HH": 0.2622161422708618,
+            "HL": 0.19441860465116279,
+            "LH": 0.19751025991792065,
+            "LL": 0.24136798905608756,
+            "no_swing": 0.10448700410396716
+          }
+        },
+        "test": {
+          "rows": 36544,
+          "first_bar": 207182,
+          "last_bar": 243742,
+          "max_label_end": 243743,
+          "first_open_time_utc": "2025-11-27T03:30:00Z",
+          "last_open_time_utc": "2026-12-12T23:30:00Z",
+          "class_share": {
+            "HH": 0.23831545534150614,
+            "HL": 0.21289404553415062,
+            "LH": 0.2231009194395797,
+            "LL": 0.23678305604203154,
+            "no_swing": 0.08890652364273205
+          }
+        },
+        "purged_fit": 3,
+        "purged_train": 2,
+        "purged_calibration": 3
+      },
+      "event_transitions": [
+        [
+          0,
+          6133,
+          0,
+          2562
+        ],
+        [
+          5904,
+          0,
+          3832,
+          0
+        ],
+        [
+          0,
+          3611,
+          0,
+          6043
+        ],
+        [
+          2789,
+          0,
+          5825,
+          0
+        ]
+      ],
+      "calibration": {
+        "temperature": 1.0148779304598585,
+        "log_loss_raw": 0.6369448146466177,
+        "brier_raw": 0.36216220562508655,
+        "ece_raw": 0.03813552303917379,
+        "log_loss_temperature": 0.6374956253917058,
+        "brier_temperature": 0.3625728154487471,
+        "ece_temperature": 0.04132706445652039,
+        "log_loss": 0.6373188013427359,
+        "brier": 0.3625654679056537,
+        "ece": 0.04120961924325311
+      },
+      "test": {
+        "accuracy": 0.7545971978984238,
+        "balanced_accuracy": 0.6688395587606047,
+        "macro_f1": 0.6507356923606116,
+        "confusion": [
+          [
+            6951,
+            0,
+            1484,
+            0,
+            274
+          ],
+          [
+            0,
+            6687,
+            0,
+            995,
+            98
+          ],
+          [
+            1065,
+            0,
+            6759,
+            0,
+            329
+          ],
+          [
+            0,
+            1562,
+            0,
+            7034,
+            57
+          ],
+          [
+            593,
+            848,
+            1168,
+            495,
+            145
+          ]
+        ],
+        "per_class": {
+          "HH": {
+            "precision": 0.807410849111395,
+            "recall": 0.7981398553220806,
+            "f1": 0.8027485852869847,
+            "support": 8709
+          },
+          "HL": {
+            "precision": 0.7350774980762889,
+            "recall": 0.8595115681233934,
+            "f1": 0.7924394145879006,
+            "support": 7780
+          },
+          "LH": {
+            "precision": 0.7182021039209435,
+            "recall": 0.8290199926407458,
+            "f1": 0.769642450466864,
+            "support": 8153
+          },
+          "LL": {
+            "precision": 0.825199436884092,
+            "recall": 0.8128972610655264,
+            "f1": 0.8190021540431973,
+            "support": 8653
+          },
+          "no_swing": {
+            "precision": 0.16057585825027684,
+            "recall": 0.04462911665127731,
+            "f1": 0.06984585741811175,
+            "support": 3249
+          }
+        },
+        "labels": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "log_loss": 0.6373188013427359,
+        "brier": 0.3625654679056537,
+        "baseline_log_loss": 0.8966326236545078,
+        "baseline_brier": 0.5454619154631227,
+        "baseline_accuracy": 0.5820380910683012,
+        "baseline_balanced_accuracy": 0.5108439859744333,
+        "baseline_macro_f1": 0.4869642127271042,
+        "skill": 0.289208551496662
+      },
+      "importance": [
+        {
+          "feature": "last_direction",
+          "gain_share": 0.4682889590544367
+        },
+        {
+          "feature": "leg_atr",
+          "gain_share": 0.17289153575909796
+        },
+        {
+          "feature": "support_dist",
+          "gain_share": 0.06621980397745403
+        },
+        {
+          "feature": "resistance_dist",
+          "gain_share": 0.056823137569053855
+        },
+        {
+          "feature": "structure_retracement",
+          "gain_share": 0.02217841875827277
+        },
+        {
+          "feature": "atr_pct_z",
+          "gain_share": 0.018212417664026852
+        },
+        {
+          "feature": "dstack",
+          "gain_share": 0.016140767712316803
+        },
+        {
+          "feature": "spread_z",
+          "gain_share": 0.01554655347271236
+        },
+        {
+          "feature": "realized_vol_z",
+          "gain_share": 0.015044758973302923
+        },
+        {
+          "feature": "ema_dist_z",
+          "gain_share": 0.014692563900421273
+        },
+        {
+          "feature": "last_ll",
+          "gain_share": 0.014524970516713745
+        },
+        {
+          "feature": "resistance_dist_z",
+          "gain_share": 0.014370187272786935
+        },
+        {
+          "feature": "volume_ratio_z",
+          "gain_share": 0.014285453244314334
+        },
+        {
+          "feature": "last_hl",
+          "gain_share": 0.012072790880899343
+        },
+        {
+          "feature": "support_dist_z",
+          "gain_share": 0.01190354585458341
+        },
+        {
+          "feature": "macd_hist_z",
+          "gain_share": 0.00965198101460321
+        },
+        {
+          "feature": "tstack",
+          "gain_share": 0.008812469946877649
+        },
+        {
+          "feature": "last_lh",
+          "gain_share": 0.0076781783517391265
+        },
+        {
+          "feature": "rsi_z",
+          "gain_share": 0.007409457432028566
+        },
+        {
+          "feature": "structure_persistence",
+          "gain_share": 0.006150662917778162
+        },
+        {
+          "feature": "bars_since_swing",
+          "gain_share": 0.006130728841309827
+        },
+        {
+          "feature": "structure_side",
+          "gain_share": 0.004756797303876453
+        },
+        {
+          "feature": "momentum_z",
+          "gain_share": 0.004274554395323829
+        },
+        {
+          "feature": "last_hh",
+          "gain_share": 0.004023760298794047
+        },
+        {
+          "feature": "structure_choch",
+          "gain_share": 0.0030290799512537065
+        },
+        {
+          "feature": "phase",
+          "gain_share": 0.0030001336712675397
+        },
+        {
+          "feature": "structure_strength",
+          "gain_share": 0.0005809603473174024
+        },
+        {
+          "feature": "structure_bos",
+          "gain_share": 0.0005370903501919025
+        },
+        {
+          "feature": "leap_d",
+          "gain_share": 0.00014543256013964682
+        },
+        {
+          "feature": "leap_t",
+          "gain_share": 0.00012997358177155898
+        },
+        {
+          "feature": "last_el",
+          "gain_share": 0.00011956930228265956
+        },
+        {
+          "feature": "hh",
+          "gain_share": 0.00011851878940360298
+        },
+        {
+          "feature": "swing_low",
+          "gain_share": 6.518587904120649e-05
+        },
+        {
+          "feature": "hl",
+          "gain_share": 4.796232150388537e-05
+        },
+        {
+          "feature": "bos_down",
+          "gain_share": 3.0232462663710523e-05
+        },
+        {
+          "feature": "ll",
+          "gain_share": 2.5573120651810192e-05
+        },
+        {
+          "feature": "last_eh",
+          "gain_share": 2.3415537866885198e-05
+        },
+        {
+          "feature": "lh",
+          "gain_share": 2.0683547607534193e-05
+        },
+        {
+          "feature": "bos_up",
+          "gain_share": 1.854806259114755e-05
+        },
+        {
+          "feature": "swing_high",
+          "gain_share": 1.364943219902934e-05
+        },
+        {
+          "feature": "phase_stack",
+          "gain_share": 9.535969522622305e-06
+        }
+      ]
+    },
+    {
+      "name": "intermediate",
+      "purpose": "trade management",
+      "atr_multiple": 2.5,
+      "horizon": 45,
+      "horizon_capped": false,
+      "coverage_quantile": 0.9,
+      "weight_cap": 10.0,
+      "iteration": 115,
+      "splits": {
+        "fit": {
+          "rows": 144462,
+          "first_bar": 494,
+          "last_bar": 145112,
+          "max_label_end": 145113,
+          "first_open_time_utc": "2020-01-05T03:30:00Z",
+          "last_open_time_utc": "2024-02-19T14:00:00Z",
+          "class_share": {
+            "HH": 0.2563511511677811,
+            "HL": 0.209446082706871,
+            "LH": 0.22103390510999432,
+            "LL": 0.21605681770984758,
+            "no_swing": 0.09711204330550595
+          }
+        },
+        "validation": {
+          "rows": 25495,
+          "first_bar": 145119,
+          "last_bar": 170613,
+          "max_label_end": 170614,
+          "first_open_time_utc": "2024-02-19T15:45:00Z",
+          "last_open_time_utc": "2024-11-11T05:15:00Z",
+          "class_share": {
+            "HH": 0.27942733869386155,
+            "HL": 0.20184349872524024,
+            "LH": 0.20074524416552264,
+            "LL": 0.21341439497940773,
+            "no_swing": 0.10456952343596784
+          }
+        },
+        "calibration": {
+          "rows": 36497,
+          "first_bar": 170620,
+          "last_bar": 207136,
+          "max_label_end": 207181,
+          "first_open_time_utc": "2024-11-11T07:00:00Z",
+          "last_open_time_utc": "2025-11-26T16:00:00Z",
+          "class_share": {
+            "HH": 0.2805436063238074,
+            "HL": 0.1814395703756473,
+            "LH": 0.20357837630490178,
+            "LL": 0.23826615886237226,
+            "no_swing": 0.09617228813327122
+          }
+        },
+        "test": {
+          "rows": 36558,
+          "first_bar": 207182,
+          "last_bar": 243739,
+          "max_label_end": 243740,
+          "first_open_time_utc": "2025-11-27T03:30:00Z",
+          "last_open_time_utc": "2026-12-12T22:45:00Z",
+          "class_share": {
+            "HH": 0.23797800754964712,
+            "HL": 0.1921056950599048,
+            "LH": 0.20974889217134415,
+            "LL": 0.24640297609278408,
+            "no_swing": 0.11376442912631982
+          }
+        },
+        "purged_fit": 6,
+        "purged_train": 6,
+        "purged_calibration": 45
+      },
+      "event_transitions": [
+        [
+          0,
+          1253,
+          0,
+          566
+        ],
+        [
+          1232,
+          0,
+          856,
+          0
+        ],
+        [
+          0,
+          834,
+          0,
+          1198
+        ],
+        [
+          588,
+          0,
+          1176,
+          0
+        ]
+      ],
+      "calibration": {
+        "temperature": 0.9777315910662732,
+        "log_loss_raw": 0.6765028162358225,
+        "brier_raw": 0.38159425227780175,
+        "ece_raw": 0.034321894464993875,
+        "log_loss_temperature": 0.6765594923876317,
+        "brier_temperature": 0.38136802188943264,
+        "ece_temperature": 0.03318042230316072,
+        "log_loss": 0.6745538024475539,
+        "brier": 0.3813497529227268,
+        "ece": 0.03274148862134882
+      },
+      "test": {
+        "accuracy": 0.7437770118715465,
+        "balanced_accuracy": 0.6754868497738503,
+        "macro_f1": 0.64916606683726,
+        "confusion": [
+          [
+            7145,
+            0,
+            1208,
+            0,
+            347
+          ],
+          [
+            0,
+            5953,
+            0,
+            960,
+            110
+          ],
+          [
+            1184,
+            0,
+            6210,
+            0,
+            274
+          ],
+          [
+            0,
+            1237,
+            0,
+            7701,
+            70
+          ],
+          [
+            902,
+            755,
+            1114,
+            1206,
+            182
+          ]
+        ],
+        "per_class": {
+          "HH": {
+            "precision": 0.7740223161087639,
+            "recall": 0.8212643678160919,
+            "f1": 0.7969438402766159,
+            "support": 8700
+          },
+          "HL": {
+            "precision": 0.7492762743864065,
+            "recall": 0.8476434572120176,
+            "f1": 0.7954302512025654,
+            "support": 7023
+          },
+          "LH": {
+            "precision": 0.7278481012658228,
+            "recall": 0.8098591549295775,
+            "f1": 0.7666666666666667,
+            "support": 7668
+          },
+          "LL": {
+            "precision": 0.7804803891760413,
+            "recall": 0.8549067495559503,
+            "f1": 0.8160000000000001,
+            "support": 9008
+          },
+          "no_swing": {
+            "precision": 0.18514750762970497,
+            "recall": 0.04376051935561433,
+            "f1": 0.07078957604045118,
+            "support": 4159
+          }
+        },
+        "labels": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "log_loss": 0.6745538024475539,
+        "brier": 0.3813497529227268,
+        "baseline_log_loss": 0.926577515993225,
+        "baseline_brier": 0.557463394317983,
+        "baseline_accuracy": 0.5741561354559878,
+        "baseline_balanced_accuracy": 0.5187506731577028,
+        "baseline_macro_f1": 0.4860279586479299,
+        "skill": 0.2719942036101747
+      },
+      "importance": [
+        {
+          "feature": "last_direction",
+          "gain_share": 0.4373121073810798
+        },
+        {
+          "feature": "leg_atr",
+          "gain_share": 0.16828817440311974
+        },
+        {
+          "feature": "dstack",
+          "gain_share": 0.06583066536055525
+        },
+        {
+          "feature": "support_dist",
+          "gain_share": 0.057173149942153514
+        },
+        {
+          "feature": "resistance_dist",
+          "gain_share": 0.054690263489343666
+        },
+        {
+          "feature": "structure_retracement",
+          "gain_share": 0.049495338310350946
+        },
+        {
+          "feature": "atr_pct_z",
+          "gain_share": 0.02322249778654299
+        },
+        {
+          "feature": "last_ll",
+          "gain_share": 0.017218552359246683
+        },
+        {
+          "feature": "tstack",
+          "gain_share": 0.0165682746632444
+        },
+        {
+          "feature": "last_hl",
+          "gain_share": 0.015298846124415674
+        },
+        {
+          "feature": "realized_vol_z",
+          "gain_share": 0.014425142317229491
+        },
+        {
+          "feature": "bars_since_swing",
+          "gain_share": 0.013837727266972568
+        },
+        {
+          "feature": "spread_z",
+          "gain_share": 0.012911418427260866
+        },
+        {
+          "feature": "structure_persistence",
+          "gain_share": 0.012594203873080566
+        },
+        {
+          "feature": "last_hh",
+          "gain_share": 0.007519740152617633
+        },
+        {
+          "feature": "last_lh",
+          "gain_share": 0.00645738459980929
+        },
+        {
+          "feature": "structure_side",
+          "gain_share": 0.006142422120378983
+        },
+        {
+          "feature": "rsi_z",
+          "gain_share": 0.004286724953097105
+        },
+        {
+          "feature": "resistance_dist_z",
+          "gain_share": 0.0038175061219587253
+        },
+        {
+          "feature": "macd_hist_z",
+          "gain_share": 0.0030885726200557376
+        },
+        {
+          "feature": "volume_ratio_z",
+          "gain_share": 0.00218818660185304
+        },
+        {
+          "feature": "support_dist_z",
+          "gain_share": 0.0021072160228050967
+        },
+        {
+          "feature": "phase",
+          "gain_share": 0.0020838506449468237
+        },
+        {
+          "feature": "structure_strength",
+          "gain_share": 0.001611871543897517
+        },
+        {
+          "feature": "momentum_z",
+          "gain_share": 0.0009920037495990972
+        },
+        {
+          "feature": "ema_dist_z",
+          "gain_share": 0.0005730903006302682
+        },
+        {
+          "feature": "structure_choch",
+          "gain_share": 0.00015731244300235848
+        },
+        {
+          "feature": "phase_stack",
+          "gain_share": 7.758990684985606e-05
+        },
+        {
+          "feature": "structure_bos",
+          "gain_share": 1.586064408878012e-05
+        },
+        {
+          "feature": "leap_d",
+          "gain_share": 7.589635492921991e-06
+        },
+        {
+          "feature": "leap_t",
+          "gain_share": 3.935564170053655e-06
+        },
+        {
+          "feature": "bos_down",
+          "gain_share": 2.780670150590031e-06
+        }
+      ]
+    },
+    {
+      "name": "major",
+      "purpose": "major trend detection",
+      "atr_multiple": 5.0,
+      "horizon": 213,
+      "horizon_capped": false,
+      "coverage_quantile": 0.9,
+      "weight_cap": 10.0,
+      "iteration": 52,
+      "splits": {
+        "fit": {
+          "rows": 144362,
+          "first_bar": 494,
+          "last_bar": 144946,
+          "max_label_end": 144947,
+          "first_open_time_utc": "2020-01-05T03:30:00Z",
+          "last_open_time_utc": "2024-02-17T20:30:00Z",
+          "class_share": {
+            "HH": 0.277656169906208,
+            "HL": 0.19564012690320168,
+            "LH": 0.16851387484241007,
+            "LL": 0.26063645557695236,
+            "no_swing": 0.09755337277122789
+          }
+        },
+        "validation": {
+          "rows": 25494,
+          "first_bar": 145048,
+          "last_bar": 170584,
+          "max_label_end": 170585,
+          "first_open_time_utc": "2024-02-18T22:00:00Z",
+          "last_open_time_utc": "2024-11-10T22:00:00Z",
+          "class_share": {
+            "HH": 0.29548128971522714,
+            "HL": 0.1578018357260532,
+            "LH": 0.13795402839883894,
+            "LL": 0.2983447085588766,
+            "no_swing": 0.11041813760100416
+          }
+        },
+        "calibration": {
+          "rows": 36218,
+          "first_bar": 170620,
+          "last_bar": 207045,
+          "max_label_end": 207046,
+          "first_open_time_utc": "2024-11-11T07:00:00Z",
+          "last_open_time_utc": "2025-11-25T17:15:00Z",
+          "class_share": {
+            "HH": 0.2919542768789,
+            "HL": 0.20652714120050802,
+            "LH": 0.16997073278480312,
+            "LL": 0.26199679717267654,
+            "no_swing": 0.06955105196311226
+          }
+        },
+        "test": {
+          "rows": 36441,
+          "first_bar": 207182,
+          "last_bar": 243622,
+          "max_label_end": 243623,
+          "first_open_time_utc": "2025-11-27T03:30:00Z",
+          "last_open_time_utc": "2026-12-11T17:30:00Z",
+          "class_share": {
+            "HH": 0.2831151724705689,
+            "HL": 0.18413325649680304,
+            "LH": 0.13885458686644164,
+            "LL": 0.3115172470568865,
+            "no_swing": 0.08237973710929997
+          }
+        },
+        "purged_fit": 101,
+        "purged_train": 35,
+        "purged_calibration": 136
+      },
+      "event_transitions": [
+        [
+          0,
+          260,
+          0,
+          160
+        ],
+        [
+          304,
+          0,
+          165,
+          0
+        ],
+        [
+          0,
+          209,
+          0,
+          216
+        ],
+        [
+          117,
+          0,
+          259,
+          0
+        ]
+      ],
+      "calibration": {
+        "temperature": 1.085277427809315,
+        "log_loss_raw": 0.7662843703232868,
+        "brier_raw": 0.4118112022761492,
+        "ece_raw": 0.03744489955257409,
+        "log_loss_temperature": 0.7679882522922258,
+        "brier_temperature": 0.41058135404317087,
+        "ece_temperature": 0.02620843322240336,
+        "log_loss": 0.7273729106959209,
+        "brier": 0.4102039283609069,
+        "ece": 0.041291695119795954
+      },
+      "test": {
+        "accuracy": 0.7188606240223924,
+        "balanced_accuracy": 0.6183256582069891,
+        "macro_f1": 0.6000311419500548,
+        "confusion": [
+          [
+            8375,
+            0,
+            1826,
+            0,
+            116
+          ],
+          [
+            0,
+            4490,
+            0,
+            1770,
+            450
+          ],
+          [
+            923,
+            0,
+            3910,
+            0,
+            227
+          ],
+          [
+            0,
+            1440,
+            0,
+            9388,
+            524
+          ],
+          [
+            637,
+            1230,
+            290,
+            812,
+            33
+          ]
+        ],
+        "per_class": {
+          "HH": {
+            "precision": 0.8429793658782083,
+            "recall": 0.8117669865270912,
+            "f1": 0.8270788070314042,
+            "support": 10317
+          },
+          "HL": {
+            "precision": 0.6270949720670391,
+            "recall": 0.669150521609538,
+            "f1": 0.6474405191059841,
+            "support": 6710
+          },
+          "LH": {
+            "precision": 0.648854961832061,
+            "recall": 0.7727272727272727,
+            "f1": 0.7053941908713692,
+            "support": 5060
+          },
+          "LL": {
+            "precision": 0.7842940685045948,
+            "recall": 0.8269908386187456,
+            "f1": 0.8050767515650459,
+            "support": 11352
+          },
+          "no_swing": {
+            "precision": 0.024444444444444446,
+            "recall": 0.010992671552298468,
+            "f1": 0.01516544117647059,
+            "support": 3002
+          }
+        },
+        "labels": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "log_loss": 0.7273729106959209,
+        "brier": 0.4102039283609069,
+        "baseline_log_loss": 0.8763451599167734,
+        "baseline_brier": 0.534517215459842,
+        "baseline_accuracy": 0.5528662769956917,
+        "baseline_balanced_accuracy": 0.4377434649668742,
+        "baseline_macro_f1": 0.36308672145757726,
+        "skill": 0.16999266503052335
+      },
+      "importance": [
+        {
+          "feature": "last_direction",
+          "gain_share": 0.3590363889832297
+        },
+        {
+          "feature": "leg_atr",
+          "gain_share": 0.24953459864696972
+        },
+        {
+          "feature": "structure_retracement",
+          "gain_share": 0.06680044368936988
+        },
+        {
+          "feature": "tstack",
+          "gain_share": 0.06620122626672313
+        },
+        {
+          "feature": "resistance_dist",
+          "gain_share": 0.06015798814681735
+        },
+        {
+          "feature": "bars_since_swing",
+          "gain_share": 0.053745260341548654
+        },
+        {
+          "feature": "support_dist",
+          "gain_share": 0.03287909529184226
+        },
+        {
+          "feature": "structure_persistence",
+          "gain_share": 0.026306890556053276
+        },
+        {
+          "feature": "last_ll",
+          "gain_share": 0.018862731709191383
+        },
+        {
+          "feature": "last_hl",
+          "gain_share": 0.014154406815232745
+        },
+        {
+          "feature": "dstack",
+          "gain_share": 0.012807493702884577
+        },
+        {
+          "feature": "structure_side",
+          "gain_share": 0.009279698691588963
+        },
+        {
+          "feature": "atr_pct_z",
+          "gain_share": 0.008446822567936968
+        },
+        {
+          "feature": "last_hh",
+          "gain_share": 0.006759186772197785
+        },
+        {
+          "feature": "last_lh",
+          "gain_share": 0.00411135246309643
+        },
+        {
+          "feature": "spread_z",
+          "gain_share": 0.004109290999927896
+        },
+        {
+          "feature": "realized_vol_z",
+          "gain_share": 0.0030029156123744104
+        },
+        {
+          "feature": "structure_strength",
+          "gain_share": 0.00252071255060366
+        },
+        {
+          "feature": "phase",
+          "gain_share": 0.0006373879478164824
+        },
+        {
+          "feature": "rsi_z",
+          "gain_share": 0.00038699097289713827
+        },
+        {
+          "feature": "ema_dist_z",
+          "gain_share": 6.723076215214373e-05
+        },
+        {
+          "feature": "macd_hist_z",
+          "gain_share": 5.619333379783447e-05
+        },
+        {
+          "feature": "resistance_dist_z",
+          "gain_share": 4.9674548971547134e-05
+        },
+        {
+          "feature": "phase_stack",
+          "gain_share": 3.32503547198952e-05
+        },
+        {
+          "feature": "last_eh",
+          "gain_share": 2.3190205435939032e-05
+        },
+        {
+          "feature": "momentum_z",
+          "gain_share": 1.4876366720840682e-05
+        },
+        {
+          "feature": "support_dist_z",
+          "gain_share": 1.4701699899380499e-05
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "passed": true,
+    "scales": [
+      {
+        "scale": "micro",
+        "log_loss": 0.6373188013427359,
+        "baseline_log_loss": 0.8966326236545078,
+        "skill": 0.289208551496662
+      },
+      {
+        "scale": "intermediate",
+        "log_loss": 0.6745538024475539,
+        "baseline_log_loss": 0.926577515993225,
+        "skill": 0.2719942036101747
+      },
+      {
+        "scale": "major",
+        "log_loss": 0.7273729106959209,
+        "baseline_log_loss": 0.8763451599167734,
+        "skill": 0.16999266503052335
+      }
+    ]
+  },
+  "example": {
+    "scale": "intermediate",
+    "open_time_utc": "2026-12-12T22:45:00Z",
+    "last_relation": "HL",
+    "probabilities": {
+      "HH": 0.35529928286825807,
+      "HL": 0.0,
+      "LH": 0.5437456966804777,
+      "LL": 0.0,
+      "no_swing": 0.10095502045126419
+    }
+  },
+  "class_weighting": "inverse frequency on the fit block",
+  "baseline": "training frequency of the next event given the last confirmed relation"
+}

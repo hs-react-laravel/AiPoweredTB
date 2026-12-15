@@ -5,13 +5,15 @@ Run from the repository root:
     python serve.py
 
 The page draws stored candles in the TradingView candlestick style. Each bar
-carries the strategy route at that close and the intermediate structure read:
-bullish, bearish, or neutral, the active support and resistance, and any
-break of structure or change of character. Clicking a bar shows that route
-and the structure at that close. Scoring a window keeps a warmup prefix so
+carries the strategy route at that close, the intermediate structure read,
+and the predicted next swing. Structure is bullish, bearish, or neutral, with
+the active support and resistance and any break of structure or change of
+character. The swing call is HH, HL, LH, LL, or no swing at the micro,
+intermediate, and major scales. Clicking a bar shows the route, the structure,
+and that swing call at that close. Scoring a window keeps a warmup prefix so
 the seeded moving averages and the regime filter match a score that started
-earlier in the series. Structure is read from the first stored candle so a
-later window matches a full read.
+earlier in the series. Structure and the swing classifier are read from the
+first stored candle so a later window matches a full read.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from data.errors import DataError
 from feature_store import FeatureStore
 from ml.regime_detector import RegimeDetector
 from ml.strategy_selector import StrategySelector
+from ml.swing_classifier.predict import SwingClassifier
 from ml.trend_scanner import TrendScanError, TrendScanner
 from structure import BarState, detect_scales, read_structure
 from structure.swing_geometry import Swing
@@ -135,6 +138,13 @@ PAGE = """<!DOCTYPE html>
   #structure[data-structure="bearish"] { color: var(--bear); }
   #structure[data-structure="neutral"] { color: var(--neutral); }
   #structure[data-structure="none"] { color: var(--muted); }
+  #swing { margin: 8px 0 0; font-size: 32px; font-weight: 680; letter-spacing: 0.02em; }
+  #swing[data-swing="HH"] { color: var(--bull); }
+  #swing[data-swing="HL"] { color: #5dcaa5; }
+  #swing[data-swing="LH"] { color: var(--reversion); }
+  #swing[data-swing="LL"] { color: var(--bear); }
+  #swing[data-swing="no_swing"] { color: var(--neutral); }
+  #swing[data-swing="none"] { color: var(--muted); }
   .route-meta { margin: 4px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
   .section { margin-top: 22px; }
   #strength { margin: 4px 0 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -144,6 +154,11 @@ PAGE = """<!DOCTYPE html>
   .prob.bearish .fill { background: var(--bear); }
   .prob.neutral .fill { background: #8b95a8; }
   .prob.bullish .fill { background: var(--bull); }
+  .prob.HH .fill { background: var(--bull); }
+  .prob.HL .fill { background: #5dcaa5; }
+  .prob.LH .fill { background: var(--reversion); }
+  .prob.LL .fill { background: var(--bear); }
+  .prob.no_swing .fill { background: #8b95a8; }
   .prob.active { font-weight: 650; }
   .prob .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
   .prob.active .num { color: var(--text); }
@@ -165,7 +180,7 @@ PAGE = """<!DOCTYPE html>
     <header>
       <div>
         <h1>__SYMBOL__ <span>__TIMEFRAME__</span></h1>
-        <p class="hint">Intermediate structure. Drag to pan, scroll to zoom, click a bar.</p>
+        <p class="hint">Intermediate structure. Drag to pan, scroll to zoom, click a bar for the next swing.</p>
         <p id="range"></p>
       </div>
       <div class="controls">
@@ -197,6 +212,11 @@ PAGE = """<!DOCTYPE html>
         <dt>BOS</dt><dd id="bos">—</dd>
         <dt>CHoCH</dt><dd id="choch">—</dd>
       </dl>
+      <p class="kicker section">Next swing</p>
+      <p id="swing" data-swing="none">—</p>
+      <p id="swing-meta" class="route-meta"></p>
+      <div id="swing-probs"></div>
+      <p id="swing-scales" class="route-meta"></p>
       <p class="kicker section">Direction</p>
       <p id="direction" data-direction="none">—</p>
       <p id="strength"></p>
@@ -211,7 +231,7 @@ PAGE = """<!DOCTYPE html>
   </aside>
 </div>
 <script>
-const PAD = { l: 16, r: 78, t: 74, b: 36 };
+const PAD = { l: 16, r: 78, t: 96, b: 36 };
 const MAX_LIMIT = 2500;
 const UP = "#089981";
 const DOWN = "#f23645";
@@ -226,6 +246,21 @@ const PROBS = [
   ["neutral", "Neutral", "p_neutral"],
   ["bullish", "Bullish", "p_bullish"],
 ];
+const SWING_PROBS = [
+  ["HH", "HH", "p_hh"],
+  ["HL", "HL", "p_hl"],
+  ["LH", "LH", "p_lh"],
+  ["LL", "LL", "p_ll"],
+  ["no_swing", "No swing", "p_no_swing"],
+];
+const SWING_COLOR = {
+  HH: "#089981",
+  HL: "#5dcaa5",
+  LH: "#f5a524",
+  LL: "#f23645",
+  no_swing: "#b2b5be",
+};
+const CHART_SCALE = "intermediate";
 
 const canvas = document.getElementById("chart");
 const ctx = canvas.getContext("2d");
@@ -309,6 +344,24 @@ function eventText(value) {
   return "—";
 }
 
+function swingName(value) {
+  if (!value) return "";
+  if (value === "no_swing") return "No swing";
+  return value;
+}
+
+function chartSwing(bar) {
+  const rows = (bar && bar.next_swing) || [];
+  return rows.find((row) => row.scale === CHART_SCALE) || null;
+}
+
+function swingProbability(row) {
+  if (!row || !row.swing) return null;
+  const key = row.swing === "no_swing" ? "p_no_swing" : "p_" + row.swing.toLowerCase();
+  const value = row[key];
+  return value == null ? null : value;
+}
+
 function showPrediction(bar) {
   emptyEl.hidden = true;
   cardEl.hidden = false;
@@ -334,6 +387,32 @@ function showPrediction(bar) {
   document.getElementById("resistance").textContent = bar.resistance == null ? "—" : formatPrice(bar.resistance);
   document.getElementById("bos").textContent = eventText(bar.bos);
   document.getElementById("choch").textContent = eventText(bar.choch);
+  const swing = chartSwing(bar);
+  const swingHeading = document.getElementById("swing");
+  swingHeading.dataset.swing = swing && swing.swing ? swing.swing : "none";
+  swingHeading.textContent = swing && swing.swing ? swingName(swing.swing) : "Not ready";
+  const after = swing && swing.last ? "after " + swing.last : "";
+  const horizon = swing && swing.horizon ? "within " + swing.horizon + " bars" : "";
+  const swingMeta = ["intermediate", after, horizon].filter(Boolean).join(" · ");
+  document.getElementById("swing-meta").textContent = swing && swing.swing
+    ? swingMeta
+    : "This bar does not have a complete swing row.";
+  document.getElementById("swing-probs").innerHTML = SWING_PROBS.map(([key, label, field]) => {
+    const value = swing ? swing[field] : null;
+    const pct = value == null ? 0 : Math.max(0, value) * 100;
+    const shown = value == null ? "—" : pct.toFixed(1) + "%";
+    const active = swing && swing.swing === key ? " active" : "";
+    return '<div class="prob ' + key + active + '"><span>' + label + '</span><span class="track"><span class="fill" style="width:' + pct.toFixed(1) + '%"></span></span><span class="num">' + shown + "</span></div>";
+  }).join("");
+  document.getElementById("swing-scales").textContent = ((bar && bar.next_swing) || [])
+    .filter((row) => row.scale !== CHART_SCALE)
+    .map((row) => {
+      if (!row.swing) return cap(row.scale) + " not ready";
+      const probability = swingProbability(row);
+      const shown = probability == null ? "" : " " + (probability * 100).toFixed(0) + "%";
+      return cap(row.scale) + " " + swingName(row.swing) + shown;
+    })
+    .join("  ·  ");
   const name = bar.direction;
   const heading = document.getElementById("direction");
   heading.dataset.direction = name || "none";
@@ -508,6 +587,9 @@ function draw() {
     drawBadge(routeLabel, routeColor, xOf(view.indexOf(chosen)), 24, w);
     const structureLabel = chosen.structure ? cap(chosen.structure) : "Structure —";
     drawBadge(structureLabel, STRUCTURE[chosen.structure] || "#e7edf5", xOf(view.indexOf(chosen)), 46, w);
+    const swing = chartSwing(chosen);
+    const swingLabel = swing && swing.swing ? swingName(swing.swing) : "Swing —";
+    drawBadge(swingLabel, (swing && SWING_COLOR[swing.swing]) || "#e7edf5", xOf(view.indexOf(chosen)), 68, w);
   }
 
   if (state.hover != null && state.hover >= 0 && state.hover < view.length && view[state.hover].index !== selected) {
@@ -865,7 +947,7 @@ async function boot() {
     resize();
     state.anchor = Math.max(0, state.bars.length - visibleCount());
     draw();
-    emptyEl.textContent = "Click a bar to see the route and structure at that close.";
+    emptyEl.textContent = "Click a bar to see the route, structure, and next swing at that close.";
   } catch (error) {
     emptyEl.textContent = error.message;
   }
@@ -879,7 +961,7 @@ boot();
 
 
 class ChartSeries:
-    """Candles plus the route, trend score, and intermediate structure."""
+    """Candles plus the route, trend score, structure, and next-swing call."""
 
     def __init__(
         self,
@@ -887,6 +969,7 @@ class ChartSeries:
         scanner: TrendScanner,
         detector: RegimeDetector,
         selector: StrategySelector,
+        swing: SwingClassifier,
         *,
         symbol: str,
         timeframe: str,
@@ -903,6 +986,7 @@ class ChartSeries:
         self.scanner = scanner
         self.detector = detector
         self.selector = selector
+        self.swing = swing
         self.symbol = symbol
         self.timeframe = timeframe
         self._lock = threading.Lock()
@@ -913,12 +997,14 @@ class ChartSeries:
         self._routes: pd.DataFrame | None = None
         self._states: tuple[BarState, ...] | None = None
         self._swings: tuple[Swing, ...] = ()
+        self._swing_by_scale: dict[str, pd.DataFrame] | None = None
 
     def window(self, *, end: int | None, limit: int) -> dict:
-        """Bars ``[start, end)`` with the route and direction on each ready row."""
+        """Bars ``[start, end)`` with the route, direction, and next swing on each ready row."""
 
         with self._lock:
             self._read_structure()
+            self._score_swings()
             total = len(self.candles)
             size = min(MAX_LIMIT, max(MIN_LIMIT, int(limit)))
             stop = total if end is None else min(total, max(0, int(end)))
@@ -966,6 +1052,7 @@ class ChartSeries:
         fallback = routes["fallback"].to_numpy(dtype=bool)
         if self._states is None:
             raise TrendScanError("structure is not aligned with the candle window")
+        swing_rows = self._swing_columns(start, stop)
         last_up: Swing | None = None
         last_down: Swing | None = None
         swing_at = 0
@@ -1012,9 +1099,57 @@ class ChartSeries:
                     "resistance": _rounded(state.resistance, 8),
                     "break_price": None if broken is None else round(float(broken.pivot_price), 8),
                     "break_pivot": None if broken is None else int(broken.pivot_index),
+                    "next_swing": swing_rows[offset],
                 }
             )
         return rows
+
+    def _score_swings(self) -> None:
+        if self._swing_by_scale is not None:
+            return
+        prediction = self.swing.predict(self.candles)
+        times = self.candles["open_time_ms"].to_numpy(dtype=np.int64)
+        by_scale: dict[str, pd.DataFrame] = {}
+        for name in self.swing.boosters:
+            group = prediction.loc[prediction["scale"].to_numpy() == name].reset_index(drop=True)
+            stamps = group["open_time_ms"].to_numpy(dtype=np.int64)
+            if len(group) != len(times) or not np.array_equal(stamps, times):
+                raise TrendScanError("swing predictions are not aligned with the candle window")
+            by_scale[name] = group
+        if not by_scale:
+            raise TrendScanError("the swing classifier has no trained scale")
+        self._swing_by_scale = by_scale
+
+    def _swing_columns(self, start: int, stop: int) -> list[list[dict]]:
+        width = stop - start
+        built: list[list[dict]] = [[] for _ in range(width)]
+        if not self._swing_by_scale:
+            raise TrendScanError("swing predictions are not aligned with the candle window")
+        fields = (
+            ("p_hh", "p_HH"),
+            ("p_hl", "p_HL"),
+            ("p_lh", "p_LH"),
+            ("p_ll", "p_LL"),
+            ("p_no_swing", "p_no_swing"),
+        )
+        for name, frame in self._swing_by_scale.items():
+            chunk = frame.iloc[start:stop]
+            labels = chunk["swing"].tolist()
+            lasts = chunk["last_relation"].tolist()
+            horizon = int(chunk["horizon"].iloc[0]) if width else 0
+            probabilities = {key: chunk[column].to_numpy(dtype=np.float64) for key, column in fields}
+            for offset in range(width):
+                label = _text(labels[offset])
+                entry: dict[str, object] = {
+                    "scale": name,
+                    "swing": label,
+                    "horizon": horizon if label else None,
+                    "last": _text(lasts[offset]),
+                }
+                for key, values in probabilities.items():
+                    entry[key] = _rounded(values[offset], 6) if label else None
+                built[offset].append(entry)
+        return built
 
     def _read_structure(self) -> None:
         if self._states is not None:
@@ -1172,6 +1307,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--model", default="models/trend_scanner")
     parser.add_argument("--regime", default="models/regime_detector")
     parser.add_argument("--selector", default="models/market_intelligence")
+    parser.add_argument("--swing", default="models/swing_classifier")
     args = parser.parse_args(argv)
     candles = FeatureStore(args.root).read(args.exchange, args.market, args.symbol, args.timeframe)
     if candles.empty:
@@ -1181,6 +1317,7 @@ def main(argv: list[str] | None = None) -> None:
         TrendScanner.load(args.model),
         RegimeDetector.load(args.regime),
         StrategySelector.load(args.selector),
+        SwingClassifier.load(args.swing),
         symbol=args.symbol,
         timeframe=args.timeframe,
     )
@@ -1191,6 +1328,8 @@ def main(argv: list[str] | None = None) -> None:
     print("reading intermediate structure", flush=True)
     series._read_structure()
     print(f"{len(series._swings)} swings", flush=True)
+    print("scoring the next swing", flush=True)
+    series._score_swings()
     print(f"http://{shown}:{args.port}", flush=True)
     try:
         server.serve_forever()

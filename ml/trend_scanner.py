@@ -15,11 +15,14 @@ when the score is at least ``z_min``, bearish when it is at most ``-z_min``,
 and neutral inside the band. Bars that do not have every horizon, or whose
 volatility is missing, stay unlabeled.
 
-Features are the point-in-time ribbon, swing structure, momentum, volatility,
-and volume columns from ``FeaturePipeline``. A tree model never sees ``z_h``
-or the chosen horizon. Training uses chronological fit, early-stopping validation, calibration,
+Features are the point-in-time ribbon, fractal swings, and the intermediate
+market-structure book: side, persistence, strength, break of structure,
+change of character, and retracement. Those structure columns are known at
+the bar close. A tree model never sees ``z_h`` or the chosen horizon.
+Training uses chronological fit, early-stopping validation, calibration,
 and test blocks. Forward-label overlap is purged at each boundary. The
-test block is scored once.
+test block is scored once, including calibration, macro F1, and the
+class-frequency and trend-persistence baselines.
 
 The classifier predicts bearish, neutral, or bullish. Its probabilities are
 temperature-scaled on the calibration block. Trend strength is the signed
@@ -44,11 +47,15 @@ import pandas as pd
 from data.availability import format_utc
 from data.errors import DataError
 from feature_store import FeatureStore
+from features.indicators import atr as wilder_atr
 from features.pipeline import FeaturePipeline
 from features.ribbon import RIBBON_LENGTHS
 from features.spec import FeatureParams, spec_version
+from structure.directional_change import DirectionalChange
+from structure.multi_scale import ATR_LENGTH
+from structure.structure_state import read_structure
 
-SCANNER_VERSION = "1.0.0"
+SCANNER_VERSION = "1.1.0"
 FULL_STACK = len(RIBBON_LENGTHS)
 
 CLASS_LABELS = (-1, 0, 1)
@@ -58,7 +65,7 @@ CLASS_INDEX = {-1: 0, 0: 1, 1: 2}
 # Ribbon state, swing structure, momentum, volatility, and volume.
 # Leap stays in stack-depth units. Its rolling z-score is missing on quiet
 # stretches where the window does not move, which would drop those bars.
-FEATURE_COLUMNS = (
+PIPELINE_FEATURE_COLUMNS = (
     "dstack",
     "tstack",
     "phase",
@@ -84,6 +91,17 @@ FEATURE_COLUMNS = (
     "realized_vol_z",
     "volume_ratio_z",
 )
+
+# Intermediate structure, confirmed at the bar close. Not a pipeline column.
+STRUCTURE_COLUMNS = (
+    "structure_side",
+    "structure_persistence",
+    "structure_strength",
+    "structure_bos",
+    "structure_choch",
+    "structure_retracement",
+)
+FEATURE_COLUMNS = PIPELINE_FEATURE_COLUMNS + STRUCTURE_COLUMNS
 
 LABEL_FORMULA = (
     "z_h(t) = log(close[t+h] / close[t]) / (realized_vol[t] * sqrt(h)); "
@@ -222,6 +240,56 @@ def trend_labels(
     return pd.DataFrame({"label": label, "strength": strength, "horizon": horizon})
 
 
+def persistence_labels(
+    close: np.ndarray,
+    realized_vol: np.ndarray,
+    horizons: tuple[int, ...],
+    z_min: float,
+) -> pd.DataFrame:
+    """Trend class of the strongest completed backward move.
+
+    The formula matches the forward scan, with the window ending at the bar.
+    A later close does not change it.
+    """
+
+    close = np.asarray(close, dtype=np.float64)
+    realized_vol = np.asarray(realized_vol, dtype=np.float64)
+    if close.shape != realized_vol.shape:
+        raise TrendScanError("realized_vol must have one value per close")
+    horizons = _ordered_horizons(horizons)
+    if not np.isfinite(z_min) or z_min <= 0:
+        raise TrendScanError("z_min must be a positive finite band")
+    log_close = np.full(close.shape, np.nan)
+    positive = np.isfinite(close) & (close > 0)
+    log_close[positive] = np.log(close[positive])
+    scores = np.column_stack([_scaled_backward(log_close, realized_vol, horizon) for horizon in horizons])
+    magnitude = np.abs(scores)
+    known = np.isfinite(magnitude).all(axis=1)
+    picked = np.argmax(np.where(known[:, None], magnitude, -np.inf), axis=1)
+    strength = np.full(close.size, np.nan)
+    horizon = np.full(close.size, np.nan)
+    label = np.full(close.size, np.nan)
+    rows = np.flatnonzero(known)
+    if rows.size:
+        chosen = picked[rows]
+        values = scores[rows, chosen]
+        strength[rows] = values
+        horizon[rows] = np.asarray(horizons, dtype=np.float64)[chosen]
+        label[rows] = np.where(values >= z_min, 1.0, np.where(values <= -z_min, -1.0, 0.0))
+    return pd.DataFrame({"label": label, "strength": strength, "horizon": horizon})
+
+
+def class_frequency_baseline(train_labels: np.ndarray, rows: int) -> np.ndarray:
+    """Repeat the most common training class. Ties keep the earlier class label."""
+
+    labels = np.asarray(train_labels, dtype=np.int64)
+    if labels.size == 0 or rows < 1:
+        raise TrendScanError("class frequency needs training labels and test rows")
+    counts = np.bincount(np.array([CLASS_INDEX[int(value)] for value in labels], dtype=np.int64), minlength=3)
+    mode = int(CLASS_LABELS[int(np.argmax(counts))])
+    return np.full(rows, mode, dtype=np.int64)
+
+
 def ema_trend(ema_dist: np.ndarray, tau: float) -> np.ndarray:
     """Bullish above ``+tau`` ATR, bearish below ``-tau`` ATR, otherwise neutral."""
 
@@ -265,11 +333,21 @@ def assemble_frame(
         scan_params.horizons,
         scan_params.z_min,
     )
+    structure = market_structure_features(ordered)
+    persisted = persistence_labels(
+        ordered["close"].to_numpy(dtype=np.float64),
+        features["realized_vol"].to_numpy(dtype=np.float64),
+        scan_params.horizons,
+        scan_params.z_min,
+    )
     frame = features.copy()
+    for name in STRUCTURE_COLUMNS:
+        frame[name] = structure[name].to_numpy(dtype=np.float64)
     frame["bar_index"] = np.arange(len(frame), dtype=np.int64)
     frame["label"] = labels["label"].to_numpy(dtype=np.float64)
     frame["strength_target"] = labels["strength"].to_numpy(dtype=np.float64)
     frame["horizon"] = labels["horizon"].to_numpy(dtype=np.float64)
+    frame["persistence_label"] = persisted["label"].to_numpy(dtype=np.float64)
     frame["ema_rule"] = ema_trend(frame["ema_dist"].to_numpy(dtype=np.float64), scan_params.ema_tau)
     frame["ribbon_depth_rule"] = ribbon_trend(frame["dstack"].to_numpy(dtype=np.float64), scan_params.ribbon_depth)
     frame["ribbon_full_rule"] = ribbon_trend(frame["dstack"].to_numpy(dtype=np.float64), FULL_STACK)
@@ -456,7 +534,7 @@ def apply_temperature(proba: np.ndarray, temperature: float) -> np.ndarray:
 
 
 class TrendScanner:
-    """Trained classifier and strength model for one feature spec."""
+    """Trained classifier, horizon model, and strength for one feature spec."""
 
     version = SCANNER_VERSION
 
@@ -468,12 +546,16 @@ class TrendScanner:
         *,
         temperature: float,
         classifier_iteration: int,
+        horizon_model: lgb.Booster,
+        horizon_iteration: int,
     ) -> None:
         self.feature_params = feature_params
         self.scan_params = scan_params
         self.classifier = classifier
         self.temperature = float(temperature)
         self.classifier_iteration = int(classifier_iteration)
+        self.horizon_model = horizon_model
+        self.horizon_iteration = int(horizon_iteration)
         self.report: dict | None = None
 
     def predict(self, candles: pd.DataFrame) -> pd.DataFrame:
@@ -481,17 +563,28 @@ class TrendScanner:
 
         ``trend`` is -1, 0, or 1. ``strength`` is ``P(bullish) - P(bearish)``
         after temperature scaling, so a bullish lean is positive and a
-        bearish lean is negative.
+        bearish lean is negative. ``horizon`` is the predicted scan horizon.
+        ``persistence`` is the probability of the trend already completed
+        on the backward scan.
         """
 
         ordered = _ordered_candles(candles)
         features = FeaturePipeline(self.feature_params).generate(ordered)
+        structure = market_structure_features(ordered)
+        for name in STRUCTURE_COLUMNS:
+            features[name] = structure[name].to_numpy(dtype=np.float64)
         matrix = _matrix(features)
         ready = np.isfinite(matrix).all(axis=1)
         probabilities = np.full((len(features), 3), np.nan)
+        horizon = np.full(len(features), np.nan)
         if ready.any():
             raw = self.classifier.predict(matrix[ready], num_iteration=self.classifier_iteration)
             probabilities[ready] = apply_temperature(np.asarray(raw, dtype=np.float64), self.temperature)
+            horizon_proba = np.asarray(
+                self.horizon_model.predict(matrix[ready], num_iteration=self.horizon_iteration),
+                dtype=np.float64,
+            )
+            horizon[ready] = np.asarray(self.scan_params.horizons, dtype=np.float64)[np.argmax(horizon_proba, axis=1)]
         trend = np.full(len(features), np.nan)
         names = np.array([""] * len(features), dtype=object)
         if ready.any():
@@ -499,6 +592,13 @@ class TrendScanner:
             trend[ready] = np.asarray(CLASS_LABELS, dtype=np.float64)[chosen]
             names[ready] = np.asarray(CLASS_NAMES, dtype=object)[chosen]
         strength = probabilities[:, 2] - probabilities[:, 0]
+        continued = persistence_labels(
+            ordered["close"].to_numpy(dtype=np.float64),
+            features["realized_vol"].to_numpy(dtype=np.float64),
+            self.scan_params.horizons,
+            self.scan_params.z_min,
+        )
+        persistence = _class_probability(probabilities, continued["label"].to_numpy(dtype=np.float64))
         return pd.DataFrame(
             {
                 "open_time_ms": features["open_time_ms"].to_numpy(dtype=np.int64),
@@ -506,6 +606,8 @@ class TrendScanner:
                 "trend": trend,
                 "trend_name": names,
                 "strength": strength,
+                "horizon": horizon,
+                "persistence": persistence,
                 "p_bearish": probabilities[:, 0],
                 "p_neutral": probabilities[:, 1],
                 "p_bullish": probabilities[:, 2],
@@ -518,17 +620,21 @@ class TrendScanner:
         path = Path(directory)
         path.mkdir(parents=True, exist_ok=True)
         self.classifier.save_model(str(path / "classifier.txt"), num_iteration=self.classifier_iteration)
+        self.horizon_model.save_model(str(path / "horizon.txt"), num_iteration=self.horizon_iteration)
         payload = {
             "scanner_version": SCANNER_VERSION,
             "feature_spec_version": spec_version(self.feature_params),
             "feature_params": asdict(self.feature_params),
             "scan_params": self.scan_params.to_dict(),
             "feature_columns": list(FEATURE_COLUMNS),
+            "structure_columns": list(STRUCTURE_COLUMNS),
             "label_formula": LABEL_FORMULA,
             "class_order": list(CLASS_NAMES),
             "temperature": self.temperature,
             "classifier_best_iteration": self.classifier_iteration,
+            "horizon_best_iteration": self.horizon_iteration,
             "strength": "P(bullish) - P(bearish) after temperature scaling",
+            "persistence": "probability of the backward-scan class",
         }
         (path / "scanner.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         if self.report is not None:
@@ -558,6 +664,8 @@ class TrendScanner:
             lgb.Booster(model_file=str(path / "classifier.txt")),
             temperature=float(payload["temperature"]),
             classifier_iteration=int(payload["classifier_best_iteration"]),
+            horizon_model=lgb.Booster(model_file=str(path / "horizon.txt")),
+            horizon_iteration=int(payload["horizon_best_iteration"]),
         )
         report_path = path / "calibration_report.json"
         if report_path.is_file():
@@ -610,6 +718,22 @@ def train_trend_scanner(
     classifier_iteration = _best_iteration(classifier, scan_params.n_estimators)
     raw_calibration = np.asarray(classifier.predict(x_calibration, num_iteration=classifier_iteration), dtype=np.float64)
     temperature = fit_temperature(raw_calibration, y_calibration)
+    horizon_train = _horizon_index(parts.fit["horizon"], scan_params.horizons)
+    if set(np.unique(horizon_train).tolist()) != set(range(len(scan_params.horizons))):
+        raise TrendScanError("the fit block does not contain every scan horizon")
+    horizon_validation = _horizon_index(parts.validation["horizon"], scan_params.horizons)
+    horizon_model = _fit_booster(
+        x_train,
+        horizon_train,
+        x_validation,
+        horizon_validation,
+        scan_params,
+        objective="multiclass",
+        feature_names=names,
+        weights=None,
+        num_class=len(scan_params.horizons),
+    )
+    horizon_iteration = _best_iteration(horizon_model, scan_params.n_estimators)
 
     scanner = TrendScanner(
         feature_params,
@@ -617,6 +741,8 @@ def train_trend_scanner(
         classifier,
         temperature=temperature,
         classifier_iteration=classifier_iteration,
+        horizon_model=horizon_model,
+        horizon_iteration=horizon_iteration,
     )
     scanner.report = _build_report(
         scanner,
@@ -803,7 +929,9 @@ def render_report(report: dict) -> str:
             (
                 f"The EMA rule is the sign of `ema_dist` outside ±{report['rules']['ema_tau']:g} ATR. "
                 f"The depth ribbon fires when `|dstack|` reaches {report['rules']['ribbon_depth']}. "
-                f"The full ribbon fires only on a {report['rules']['full_stack']}-long stack."
+                f"The full ribbon fires only on a {report['rules']['full_stack']}-long stack. "
+                "Class frequency repeats the most common training class. "
+                "Trend persistence repeats the strongest completed backward scan."
             ),
             "",
             "| rule | accuracy | balanced accuracy | macro F1 | directional precision | directional recall |",
@@ -811,7 +939,11 @@ def render_report(report: dict) -> str:
         ]
     )
     comparison = [("model", holdout)]
-    comparison.extend((name, report["test"]["baselines"][name]) for name in ("ema", "ribbon_depth", "ribbon_full"))
+    comparison.extend(
+        (name, report["test"]["baselines"][name])
+        for name in ("ema", "ribbon_depth", "ribbon_full", "class_frequency", "trend_persistence")
+        if name in report["test"]["baselines"]
+    )
     for name, item in comparison:
         lines.append(
             f"| {name} | {_fmt_rate(item['accuracy'])} | {_fmt_rate(item['balanced_accuracy'])} | "
@@ -836,6 +968,8 @@ def render_report(report: dict) -> str:
             "",
             (
                 "The test block is scored once, after temperature was fit on calibration. "
+                "The gate is out-of-sample calibration, macro F1, and a higher macro F1 than "
+                "the training class frequency and the backward trend-persistence rule. "
                 f"On the test labels the scan chose {horizon_bits}. "
                 "Adjacent labels share future closes, so the row count is larger than the number of independent trends."
             ),
@@ -880,6 +1014,81 @@ def _ordered_horizons(horizons: tuple[int, ...]) -> tuple[int, ...]:
     if len(set(ordered)) != len(ordered):
         raise TrendScanError("horizons must be unique")
     return tuple(sorted(ordered))
+
+
+def market_structure_features(candles: pd.DataFrame) -> pd.DataFrame:
+    """Intermediate structure known when the bar closes."""
+
+    high = candles["high"].to_numpy(dtype=np.float64)
+    low = candles["low"].to_numpy(dtype=np.float64)
+    close = candles["close"].to_numpy(dtype=np.float64)
+    ranges = wilder_atr(high, low, close, ATR_LENGTH)
+    swings = DirectionalChange(2.5, "intermediate").detect(candles, ranges)
+    states = read_structure(candles, swings)
+    count = len(candles)
+    side = np.zeros(count, dtype=np.float64)
+    persistence = np.zeros(count, dtype=np.float64)
+    strength = np.zeros(count, dtype=np.float64)
+    bos = np.zeros(count, dtype=np.float64)
+    choch = np.zeros(count, dtype=np.float64)
+    retracement = np.zeros(count, dtype=np.float64)
+    for state in states:
+        index = state.index
+        side[index] = 1.0 if state.structure == "bullish" else -1.0 if state.structure == "bearish" else 0.0
+        persistence[index] = float(state.persistence)
+        strength[index] = float(state.strength)
+        bos[index] = 1.0 if state.bos == "up" else -1.0 if state.bos == "down" else 0.0
+        choch[index] = 1.0 if state.choch == "up" else -1.0 if state.choch == "down" else 0.0
+        if state.retracement is not None and np.isfinite(state.retracement):
+            retracement[index] = float(state.retracement)
+    return pd.DataFrame(
+        {
+            "structure_side": side,
+            "structure_persistence": persistence,
+            "structure_strength": strength,
+            "structure_bos": bos,
+            "structure_choch": choch,
+            "structure_retracement": retracement,
+        }
+    )
+
+
+def _class_probability(probabilities: np.ndarray, labels: np.ndarray) -> np.ndarray:
+    """Probability of the named class. Missing labels stay missing."""
+
+    out = np.full(labels.shape, np.nan, dtype=np.float64)
+    known = np.isfinite(labels) & np.isfinite(probabilities).all(axis=1)
+    rows = np.flatnonzero(known)
+    if rows.size == 0:
+        return out
+    index = np.array([CLASS_INDEX[int(labels[row])] for row in rows], dtype=np.int64)
+    out[rows] = probabilities[rows, index]
+    return out
+
+
+def _horizon_index(horizons: pd.Series, ordered: tuple[int, ...]) -> np.ndarray:
+    mapping = {float(horizon): index for index, horizon in enumerate(ordered)}
+    values = horizons.to_numpy(dtype=np.float64)
+    if values.size == 0 or not np.isfinite(values).all():
+        raise TrendScanError("a training row has no scan horizon")
+    try:
+        index = np.array([mapping[float(value)] for value in values], dtype=np.int64)
+    except KeyError as exc:
+        raise TrendScanError("a scan horizon is outside the configured set") from exc
+    return index
+
+
+def _scaled_backward(log_close: np.ndarray, realized_vol: np.ndarray, horizon: int) -> np.ndarray:
+    """Volatility-scaled log return of the window that ends at each bar."""
+
+    out = np.full(log_close.shape, np.nan)
+    if log_close.size <= horizon:
+        return out
+    backward = log_close[horizon:] - log_close[:-horizon]
+    scale = realized_vol[horizon:] * np.sqrt(horizon)
+    known = np.isfinite(backward) & np.isfinite(scale) & (scale > 0)
+    out[horizon:][known] = backward[known] / scale[known]
+    return out
 
 
 def _scaled_forward(log_close: np.ndarray, realized_vol: np.ndarray, horizon: int) -> np.ndarray:
@@ -952,6 +1161,7 @@ def _fit_booster(
     objective: str,
     feature_names: list[str],
     weights: np.ndarray | None,
+    num_class: int = 3,
 ) -> lgb.Booster:
     train = lgb.Dataset(
         x_train,
@@ -984,7 +1194,7 @@ def _fit_booster(
         "num_threads": 0,
     }
     if objective == "multiclass":
-        booster_params["num_class"] = 3
+        booster_params["num_class"] = num_class
         booster_params["metric"] = "multi_logloss"
     else:
         booster_params["metric"] = "l2"
@@ -1068,6 +1278,14 @@ def _build_report(
         "ema": classification_metrics(y_labels, parts.test["ema_rule"].to_numpy(dtype=np.int64)),
         "ribbon_depth": classification_metrics(y_labels, parts.test["ribbon_depth_rule"].to_numpy(dtype=np.int64)),
         "ribbon_full": classification_metrics(y_labels, parts.test["ribbon_full_rule"].to_numpy(dtype=np.int64)),
+        "class_frequency": classification_metrics(
+            y_labels,
+            class_frequency_baseline(parts.train["label"].to_numpy(dtype=np.int64), len(parts.test)),
+        ),
+        "trend_persistence": classification_metrics(
+            y_labels,
+            parts.test["persistence_label"].to_numpy(dtype=np.int64),
+        ),
     }
     opens = frame["open_time_ms"].to_numpy(dtype=np.int64)
     labeled = int(np.isfinite(frame["label"].to_numpy(dtype=np.float64)).sum())
@@ -1137,6 +1355,14 @@ def _build_report(
             "model": model_metrics,
             "baselines": baselines,
             "chosen_horizon": _horizon_share(parts.test["horizon"]),
+        },
+        "gate": {
+            "ece": ece_after,
+            "macro_f1": model_metrics["macro_f1"],
+            "class_frequency_macro_f1": baselines["class_frequency"]["macro_f1"],
+            "trend_persistence_macro_f1": baselines["trend_persistence"]["macro_f1"],
+            "beats_class_frequency": model_metrics["macro_f1"] > baselines["class_frequency"]["macro_f1"],
+            "beats_trend_persistence": model_metrics["macro_f1"] > baselines["trend_persistence"]["macro_f1"],
         },
         "importance": _importance(scanner.classifier, scanner.classifier_iteration),
     }

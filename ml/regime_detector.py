@@ -12,13 +12,19 @@ which uses the same scaling as the trend scanner and looks backward, so it is no
 forward label. Volume behavior is the log of the trailing volume ratio.
 
 A full-covariance Gaussian HMM is fit for three states and for four states on the
-training prefix only. Latent states are named from the training rows assigned to them.
-State probabilities are the filtered distribution, P(state at t | observations through t).
-The fitted transition matrix supplies persistence and the expected duration of each state.
+training prefix only. The four-state model is named bull trending, bear trending,
+low-volatility range, and high-volatility range from the training means. State
+probabilities are the filtered distribution, P(state at t | observations through t).
+A forward-backward smooth is not used, because it would read bars after t.
+The fitted transition matrix supplies persistence and the expected duration of each
+state. Durations stay geometric. A hidden semi-Markov model is the later experiment
+for an explicit duration distribution, and it is not fit here.
 
 A gradient-boosted classifier predicts a rule regime defined from training quantiles of
 trend strength and realized volatility. The test block compares that classifier with
-each HMM. The model with the lower training BIC is the one ``predict`` returns.
+each HMM. The same block asks whether the filtered state probabilities improve a
+forecast of the next confirmed swing's direction. The model with the lower training
+BIC is the one ``predict`` returns.
 """
 
 from __future__ import annotations
@@ -37,12 +43,21 @@ from data.availability import format_utc
 from data.errors import DataError
 from feature_store import FeatureStore
 from features.errors import FeatureError
+from features.indicators import atr as wilder_atr
 from features.pipeline import FeaturePipeline
 from features.spec import FeatureParams, spec_version
+from labels.swing_labels import swing_labels
+from structure.multi_scale import ATR_LENGTH, detect_scales
 
 REGIME_VERSION = "1.0.0"
 OBSERVATION_COLUMNS = ("log_return", "realized_vol", "trend_strength", "volume_behavior")
 RULE_NAMES = ("downtrend", "range", "uptrend", "volatile")
+CHART_REGIMES = (
+    "bull_trending",
+    "bear_trending",
+    "low_volatility_range",
+    "high_volatility_range",
+)
 
 OBSERVATION_FORMULAS = {
     "log_return": "log(close[t] / close[t-1])",
@@ -521,17 +536,246 @@ def train_regime_detector(
     symbol: str | None = None,
     timeframe: str | None = None,
 ) -> RegimeDetector:
-    """Build observations from candles and fit the regime models."""
+    """Build observations from candles, fit the regime models, and score the next swing."""
 
     feature_params = feature_params or FeatureParams()
     regime_params = regime_params or RegimeParams()
-    return fit_regimes(
-        build_observations(candles, feature_params, regime_params),
+    ordered = _ordered_candles(candles)
+    observations = build_observations(ordered, feature_params, regime_params)
+    detector = fit_regimes(
+        observations,
         regime_params,
         feature_params,
         symbol=symbol,
         timeframe=timeframe,
     )
+    if detector.report is not None:
+        detector.report["inference"] = "filtered"
+        detector.report["later_experiment"] = {
+            "name": "hidden_semi_markov",
+            "status": "later",
+            "note": (
+                "The Gaussian HMM duration is geometric. A hidden semi-Markov model "
+                "with an explicit duration distribution is the later experiment and is not fit here."
+            ),
+        }
+        detector.report["swing_prediction"] = _swing_study(detector, ordered, observations)
+    return detector
+
+
+def evaluate_swing_lift(
+    features: np.ndarray,
+    regime_probabilities: np.ndarray,
+    direction: np.ndarray,
+    horizon: np.ndarray,
+    test_start: int,
+    params: RegimeParams | None = None,
+) -> dict:
+    """Compare next-swing direction forecasts with and without filtered regime probabilities.
+
+    A training row is kept only when its swing label ends before ``test_start``.
+    The regime columns are filtered probabilities, already conditioned only on
+    observations through that bar.
+    """
+
+    params = params or RegimeParams()
+    params.validate()
+    features = np.asarray(features, dtype=np.float64)
+    probabilities = np.asarray(regime_probabilities, dtype=np.float64)
+    labels = np.asarray(direction, dtype=object)
+    distances = np.asarray(horizon, dtype=np.float64)
+    count = features.shape[0]
+    if probabilities.shape[0] != count or labels.shape[0] != count or distances.shape[0] != count:
+        raise RegimeError("swing rows must match the feature rows")
+    if probabilities.ndim != 2 or features.ndim != 2:
+        raise RegimeError("swing features and regime probabilities must be two-dimensional")
+    start = int(test_start)
+    if start < 0 or start > count:
+        raise RegimeError("test_start must land inside the swing rows")
+    known = np.isin(labels, ("up", "down"))
+    known &= np.isfinite(features).all(axis=1) & np.isfinite(probabilities).all(axis=1)
+    reaches_test = ~np.isfinite(distances) | (np.arange(count) + np.nan_to_num(distances, nan=0.0) >= start)
+    train = known & (np.arange(count) < start) & ~reaches_test
+    purged = known & (np.arange(count) < start) & reaches_test
+    test = known & (np.arange(count) >= start)
+    outcome = {
+        "target": "next_swing_direction",
+        "train_rows": int(train.sum()),
+        "purged_rows": int(purged.sum()),
+        "test_rows": int(test.sum()),
+        "baseline_logloss": None,
+        "regime_logloss": None,
+        "baseline_accuracy": None,
+        "regime_accuracy": None,
+        "improves": False,
+    }
+    y_train = (labels[train] == "up").astype(np.int64)
+    y_test = (labels[test] == "up").astype(np.int64)
+    if y_train.size < params.min_child_samples * 2 or len(set(y_train.tolist())) < 2 or y_test.size == 0:
+        outcome["reason"] = "the purged training prefix or the test block does not support a direction comparison"
+        return outcome
+    if len(set(y_test.tolist())) < 1:
+        outcome["reason"] = "the test block has no swing direction"
+        return outcome
+    try:
+        baseline = _binary_probability(features[train], y_train, features[test], params)
+        enriched = np.column_stack([features, probabilities])
+        with_regime = _binary_probability(enriched[train], y_train, enriched[test], params)
+    except (RegimeError, ValueError, lgb.LightGBMError) as exc:
+        outcome["reason"] = str(exc)
+        return outcome
+    outcome["baseline_logloss"] = _binary_logloss(y_test, baseline)
+    outcome["regime_logloss"] = _binary_logloss(y_test, with_regime)
+    outcome["baseline_accuracy"] = float(np.mean((baseline >= 0.5) == y_test))
+    outcome["regime_accuracy"] = float(np.mean((with_regime >= 0.5) == y_test))
+    outcome["improves"] = outcome["regime_logloss"] < outcome["baseline_logloss"]
+    return outcome
+
+
+def _swing_study(detector: RegimeDetector, candles: pd.DataFrame, observations: pd.DataFrame) -> dict:
+    """Score the next intermediate swing with and without the selected filter."""
+
+    high = candles["high"].to_numpy(dtype=np.float64)
+    low = candles["low"].to_numpy(dtype=np.float64)
+    close = candles["close"].to_numpy(dtype=np.float64)
+    ranges = wilder_atr(high, low, close, ATR_LENGTH)
+    swings = next(scale for scale in detect_scales(candles, ranges) if scale.name == "intermediate").swings
+    labels = swing_labels(candles, swings)
+    scored = probability_frame(observations, detector.center, detector.scale, detector.selected_model())
+    if len(scored) != len(labels) or not np.array_equal(
+        scored["open_time_ms"].to_numpy(dtype=np.int64),
+        candles["open_time_ms"].to_numpy(dtype=np.int64),
+    ):
+        raise RegimeError("swing labels and regime rows must stay aligned with the candles")
+    split = _split_labels(observations, detector.regime_params.train_fraction)
+    test_rows = np.flatnonzero(split == "test")
+    if test_rows.size == 0:
+        return {
+            "target": "next_swing_direction",
+            "scale": "intermediate",
+            "improves": False,
+            "reason": "the sample has no test block",
+        }
+    probability_columns = [f"p_state_{index}" for index in range(detector.selected_states)]
+    study = evaluate_swing_lift(
+        scored.loc[:, list(OBSERVATION_COLUMNS)].to_numpy(dtype=np.float64),
+        scored.loc[:, probability_columns].to_numpy(dtype=np.float64),
+        labels["next_swing_direction"].to_numpy(dtype=object),
+        labels["horizon"].to_numpy(dtype=np.float64),
+        int(test_rows[0]),
+        detector.regime_params,
+    )
+    study["scale"] = "intermediate"
+    study["states"] = detector.selected_states
+    return study
+
+
+def _binary_probability(
+    train_features: np.ndarray,
+    train_labels: np.ndarray,
+    test_features: np.ndarray,
+    params: RegimeParams,
+) -> np.ndarray:
+    split_at = int(train_labels.size * (1.0 - params.validation_fraction))
+    if split_at < params.min_child_samples or split_at >= train_labels.size:
+        split_at = train_labels.size
+    fit_labels = train_labels[:split_at]
+    if len(set(fit_labels.tolist())) < 2:
+        raise RegimeError("the swing model fit block has fewer than two directions")
+    train = lgb.Dataset(train_features[:split_at], label=fit_labels, free_raw_data=False)
+    valid_sets = [train]
+    valid_names = ["train"]
+    callbacks = [lgb.log_evaluation(period=0)]
+    if split_at < train_labels.size and len(set(train_labels[split_at:].tolist())) >= 1:
+        valid = lgb.Dataset(train_features[split_at:], label=train_labels[split_at:], reference=train, free_raw_data=False)
+        valid_sets.append(valid)
+        valid_names.append("validation")
+        callbacks.insert(0, lgb.early_stopping(params.early_stopping_rounds, verbose=False))
+    booster = lgb.train(
+        {
+            "objective": "binary",
+            "metric": "binary_logloss",
+            "learning_rate": params.learning_rate,
+            "num_leaves": params.num_leaves,
+            "min_child_samples": params.min_child_samples,
+            "feature_fraction": 0.9,
+            "bagging_fraction": 0.9,
+            "bagging_freq": 1,
+            "lambda_l2": 1.0,
+            "seed": params.seed,
+            "verbosity": -1,
+            "force_col_wise": True,
+            "num_threads": 0,
+        },
+        train,
+        num_boost_round=params.n_estimators,
+        valid_sets=valid_sets,
+        valid_names=valid_names,
+        callbacks=callbacks,
+    )
+    iteration = int(booster.best_iteration or 0) or params.n_estimators
+    return np.asarray(booster.predict(test_features, num_iteration=iteration), dtype=np.float64)
+
+
+def _binary_logloss(labels: np.ndarray, probabilities: np.ndarray) -> float:
+    clipped = np.clip(probabilities, 1e-6, 1.0 - 1e-6)
+    return float(-np.mean(labels * np.log(clipped) + (1.0 - labels) * np.log(1.0 - clipped)))
+
+
+def _naming_paragraph(model: dict) -> str:
+    names = set(model["names"])
+    if names >= set(CHART_REGIMES):
+        return (
+            "Four states are named from the training means. The strongest positive trend is bull trending "
+            "and the strongest negative trend is bear trending. Of the other two, the lower realized "
+            "volatility is the low-volatility range and the higher one is the high-volatility range. "
+            "The majority rule is the bar-by-bar label that occurs most often inside the state. "
+            "Means are those training rows."
+        )
+    return (
+        "Regime names come from the training means: the highest-volatility state is selloff or rally "
+        "according to the sign of its mean return, the lowest-volatility state is quiet, and the "
+        "remaining states are ordered by trend strength. The majority rule is the bar-by-bar label "
+        "that occurs most often inside the state. Means are those training rows."
+    )
+
+
+def _swing_section(study: dict) -> list[str]:
+    lines = [
+        "## Swing forecast",
+        "",
+        (
+            "The target is the direction of the next confirmed intermediate swing. "
+            "Training rows whose label window reaches the test block are purged. "
+            "The regime model adds the filtered state probabilities to the same observations. "
+            "Neither model sees a smoothed probability."
+        ),
+        "",
+    ]
+    if study.get("reason"):
+        lines.extend([study["reason"], ""])
+        return lines
+    lines.extend(
+        [
+            (
+                f"Purged training rows: {study['purged_rows']}. "
+                f"Kept training rows: {study['train_rows']}. Test rows: {study['test_rows']}."
+            ),
+            "",
+            "| model | log loss | accuracy |",
+            "| --- | ---: | ---: |",
+            f"| observations | {study['baseline_logloss']:.4f} | {study['baseline_accuracy']:.3f} |",
+            f"| observations plus filtered regime | {study['regime_logloss']:.4f} | {study['regime_accuracy']:.3f} |",
+            "",
+            (
+                "The filtered regime probabilities lower the test log loss."
+                if study["improves"]
+                else "The filtered regime probabilities do not lower the test log loss."
+            ),
+            "",
+        ]
+    )
+    return lines
 
 
 def render_report(report: dict) -> str:
@@ -603,13 +847,20 @@ def render_report(report: dict) -> str:
             "## Holdout",
             "",
             (
-                "State probabilities on a bar use only observations through that close. "
+                "State probabilities on a bar are the forward filter: observations through that close. "
+                "A forward-backward smooth would use later bars and is not used. "
                 "The transition matrix is the one fit on the training prefix. "
                 "The test agreement numbers above are computed once, after the models were fit."
             ),
             "",
         ]
     )
+    later = report.get("later_experiment")
+    if later:
+        lines.extend(["## Later experiment", "", later["note"], ""])
+    swing = report.get("swing_prediction")
+    if swing:
+        lines.extend(_swing_section(swing))
     return "\n".join(lines)
 
 
@@ -803,8 +1054,15 @@ def _fit_one_hmm(
 
 
 def _interpret_names(profiles: list[dict]) -> list[str]:
-    """Unique regime names from training means of return and realized volatility."""
+    """Unique regime names from training means of return and realized volatility.
 
+    Four states take the chart names: the strongest positive trend is bull
+    trending, the strongest negative trend is bear trending, and the other
+    two are the low-volatility and high-volatility ranges.
+    """
+
+    if len(profiles) == 4:
+        return _chart_regime_names(profiles)
     returns = np.array([_or_nan(profile["log_return"]) for profile in profiles], dtype=np.float64)
     vols = np.array([_or_nan(profile["realized_vol"]) for profile in profiles], dtype=np.float64)
     trends = np.array([_or_nan(profile["trend_strength"]) for profile in profiles], dtype=np.float64)
@@ -839,6 +1097,24 @@ def _interpret_names(profiles: list[dict]) -> list[str]:
         take(remaining[-1], "uptrend" if trends[remaining[-1]] > 0 else "fade")
         for state in remaining[1:-1]:
             take(state, "range")
+    return names
+
+
+def _chart_regime_names(profiles: list[dict]) -> list[str]:
+    trends = np.array([_or_nan(profile["trend_strength"]) for profile in profiles], dtype=np.float64)
+    vols = np.array([_or_nan(profile["realized_vol"]) for profile in profiles], dtype=np.float64)
+    names = [""] * len(profiles)
+    bull = int(np.nanargmax(trends))
+    bear = int(np.nanargmin(trends))
+    if bull == bear:
+        order = list(range(len(profiles)))
+        return [CHART_REGIMES[index] for index in order]
+    names[bull] = "bull_trending"
+    names[bear] = "bear_trending"
+    remaining = [state for state, name in enumerate(names) if not name]
+    remaining.sort(key=lambda state: (vols[state], state))
+    names[remaining[0]] = "low_volatility_range"
+    names[remaining[1]] = "high_volatility_range"
     return names
 
 
@@ -1023,12 +1299,7 @@ def _model_section(model: dict) -> list[str]:
     lines = [
         f"## {model['states']}-state HMM",
         "",
-        (
-            "Regime names come from the training means: the highest-volatility state is selloff or rally "
-            "according to the sign of its mean return, the lowest-volatility state is quiet, and the "
-            "remaining states are ordered by trend strength. The majority rule is the bar-by-bar label "
-            "that occurs most often inside the state. Means are those training rows."
-        ),
+        _naming_paragraph(model),
         "",
         "| state | regime | majority rule | rows | mean log return | mean realized vol | mean trend strength | mean log volume ratio | persistence | expected bars |",
         "| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
