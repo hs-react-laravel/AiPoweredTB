@@ -81,6 +81,10 @@ def prepare_dataset(candles, classifier):
         ):
             frame[name] = np.nan
 
+        frame["event_id"] = -1
+        frame["pivot_index"] = -1
+        frame["confirm_index"] = -1
+
         for i, pos in enumerate(positions):
             if pos >= len(swings):
                 continue
@@ -90,6 +94,10 @@ def prepare_dataset(candles, classifier):
 
             if delay > horizon:
                 continue
+
+            frame.at[i, "event_id"] = swing.confirm_index
+            frame.at[i, "pivot_index"] = swing.pivot_index
+            frame.at[i, "confirm_index"] = swing.confirm_index
 
             frame.at[i, "event"] = 1
             frame.at[i, "observed_bars"] = delay
@@ -111,7 +119,17 @@ def prepare_dataset(candles, classifier):
                 frame.at[i, "leg_magnitude_atr"] = (
                     swing.magnitude / ranges[i]
                 )
+        
+        frame["pivot_is_future"] = (
+            (frame["event"] == 1)
+            & (frame["pivot_bars"] > 0)
+        )
 
+        frame["pivot_is_existing"] = (
+            (frame["event"] == 1)
+            & (frame["pivot_bars"] <= 0)
+        )
+        
         matrix = frame[list(FEATURE_COLUMNS)].to_numpy(
             dtype=float
         )
