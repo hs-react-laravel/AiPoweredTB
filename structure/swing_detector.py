@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from structure.progress import BarProgress
+
 import numpy as np
 import pandas as pd
 
@@ -35,6 +37,7 @@ def reversal_swings(
     *,
     scale: str,
     width: Width,
+    on_progress: BarProgress | None = None,
 ) -> tuple[Swing, ...]:
     """Confirmed swings for one reversal width.
 
@@ -48,7 +51,7 @@ def reversal_swings(
     high = frame["high"].to_numpy(dtype=np.float64)
     low = frame["low"].to_numpy(dtype=np.float64)
     close = frame["close"].to_numpy(dtype=np.float64)
-    pivots = _pivots(high, low, close, ranges, width)
+    pivots = _pivots(high, low, close, ranges, width, on_progress=on_progress)
     return assemble_swings(
         pivots,
         frame["open_time_ms"].to_numpy(dtype=np.int64),
@@ -74,6 +77,8 @@ def _pivots(
     close: np.ndarray,
     atr: np.ndarray,
     width: Width,
+    *,
+    on_progress: BarProgress | None = None,
 ) -> list[tuple[str, float, int, int]]:
     pivots: list[tuple[str, float, int, int]] = []
     mode = "seek"
@@ -96,7 +101,10 @@ def _pivots(
         low_index = index
         low_atr = float(atr[index])
 
-    for index in range(close.size):
+    total = close.size
+    for index in range(total):
+        if on_progress is not None:
+            on_progress(index, total)
         if high_price is None or low_price is None:
             remember_high(index)
             remember_low(index)

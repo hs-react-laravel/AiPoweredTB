@@ -19,6 +19,7 @@ from structure.classifier import pattern_name, regime, step_reversal, swing_rela
 from structure.errors import StructureError
 from structure.support_resistance import Zone, break_zones, fresh_zone, nearest_zones
 from structure.swing_detector import _candles
+from structure.progress import BarProgress
 from structure.swing_geometry import Swing
 from structure.swing_ownership import swing_ownership
 from structure.structure_strength import impulse_and_retracement, persistence, quality, strength
@@ -65,7 +66,12 @@ class BarState:
     impulse: float | None
 
 
-def read_structure(candles: pd.DataFrame, swings: tuple[Swing, ...] | list[Swing]) -> tuple[BarState, ...]:
+def read_structure(
+    candles: pd.DataFrame,
+    swings: tuple[Swing, ...] | list[Swing],
+    *,
+    on_progress: BarProgress | None = None,
+) -> tuple[BarState, ...]:
     """Read one state per closed candle."""
 
     frame = _candles(candles)
@@ -86,7 +92,10 @@ def read_structure(candles: pd.DataFrame, swings: tuple[Swing, ...] | list[Swing
     closes = frame["close"].to_numpy(dtype="float64")
     available = frame["available_at_ms"].to_numpy(dtype="int64")
 
-    for index in range(len(frame)):
+    total = len(frame)
+    for index in range(total):
+        if on_progress is not None:
+            on_progress(index, total)
         prior = regime(latest_high, latest_low)
         close = float(closes[index])
         bos = break_of_structure(

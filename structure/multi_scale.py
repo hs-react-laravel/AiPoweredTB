@@ -21,6 +21,7 @@ import pandas as pd
 from features.indicators import atr as wilder_atr
 from structure.directional_change import DirectionalChange
 from structure.errors import StructureError, require_int
+from structure.progress import ProgressLog
 from structure.swing_detector import REQUIRED_COLUMNS
 from structure.swing_geometry import Swing
 
@@ -58,15 +59,26 @@ def detect_scales(
     *,
     atr_length: int = ATR_LENGTH,
     scales: tuple[Scale, ...] = SCALES,
+    progress: ProgressLog | None = None,
 ) -> tuple[ScaleResult, ...]:
     """Run directional change at each scale on the same candles."""
 
     if not scales:
         raise StructureError("scales must include at least one reversal")
+    if progress is not None:
+        progress.log(f"Wilder ATR({atr_length}) on {len(candles):,} candles")
     ranges = _ranges(candles, atr, atr_length)
     results = []
     for scale in scales:
-        swings = DirectionalChange(scale.atr_multiple, scale.name).detect(candles, ranges)
+        if progress is not None:
+            progress.log(f"{scale.name}: directional change at {scale.atr_multiple:g} ATR")
+        swings = DirectionalChange(scale.atr_multiple, scale.name).detect(
+            candles,
+            ranges,
+            on_progress=None if progress is None else progress.bar_callback(f"{scale.name} DC"),
+        )
+        if progress is not None:
+            progress.log(f"{scale.name}: {len(swings):,} confirmed swings")
         results.append(ScaleResult(scale.name, scale.atr_multiple, scale.purpose, swings))
     return tuple(results)
 

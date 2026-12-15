@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from structure.errors import require_label, require_positive
+from structure.progress import BarProgress
 from structure.swing_detector import reversal_swings
 from structure.swing_geometry import Swing
 
@@ -34,7 +35,13 @@ class DirectionalChange:
         self.atr_multiple = require_positive("atr_multiple", atr_multiple)
         self.scale = require_label(scale, "scale")
 
-    def detect(self, candles: pd.DataFrame, atr: np.ndarray) -> tuple[Swing, ...]:
+    def detect(
+        self,
+        candles: pd.DataFrame,
+        atr: np.ndarray,
+        *,
+        on_progress: BarProgress | None = None,
+    ) -> tuple[Swing, ...]:
         multiple = self.atr_multiple
 
         def width(price: float, atr_value: float) -> float:
@@ -43,7 +50,7 @@ class DirectionalChange:
                 return float("nan")
             return multiple * float(atr_value)
 
-        return reversal_swings(candles, atr, scale=self.scale, width=width)
+        return reversal_swings(candles, atr, scale=self.scale, width=width, on_progress=on_progress)
 
 
 def directional_change(
