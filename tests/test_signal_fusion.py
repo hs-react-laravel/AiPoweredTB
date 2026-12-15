@@ -8,9 +8,13 @@ import pytest
 
 from backtest.costs import CostModel
 from ml.signal_fusion import (
+    COMPONENT_NAMES,
     ENGINE_VERSION,
+    HURDLE,
+    MODEL_NAMES,
     FusionParams,
     class_probabilities,
+    confirmed_position,
     feature_names,
     fit_ridge,
     forecast_frame,
@@ -19,7 +23,7 @@ from ml.signal_fusion import (
     round_trip_fraction,
     score_policy,
 )
-from ml.signal_fusion import LinearModel, PredictionEngine, _fit_horizon
+from ml.signal_fusion import LinearModel, PredictionEngine, _choose_confirmation, _fit_horizon, _gate, _select_model, _validation_book
 
 
 def test_round_trip_counts_both_sides_and_the_gate_stays_flat_inside_the_hurdle():
@@ -72,7 +76,7 @@ def test_a_trade_does_not_read_past_its_exit():
 
 def test_regime_interactions_beat_either_signal_after_costs():
     frame, validation, test = _specialized_book()
-    params = FusionParams(horizons=(1,), penalties=(0.1,), hurdles=(0.0, 1.0))
+    params = FusionParams(horizons=(1,), penalties=(0.1,))
     costs = CostModel(spread_bps=0.0, commission_bps=1.0, slippage_bps=0.0, funding_rate=0.0)
     _fitted, block = _fit_horizon(
         frame,
@@ -134,6 +138,131 @@ def test_prediction_frame_names_the_horizon_and_ignores_a_later_signal():
     mutated.loc[mutated.index[-1], "g_up_1"] = 99.0
     changed = forecast_frame(mutated, engine)
     assert changed["expected_return"].iloc[0] == pytest.approx(forecast["expected_return"].iloc[0])
+
+
+def test_penalty_follows_later_slice_mae_and_a_losing_book_stays_flat():
+    """A lucky unshrunk book must not win the penalty or open a hurdle below 1."""
+
+    count = 200
+    signal = np.zeros(count)
+    target = np.zeros(count)
+    rng = np.random.default_rng(0)
+    signal[:140] = rng.normal(size=140)
+    target[:140] = signal[:140]
+    signal[140:] = 3.0
+    target[140:] = 0.0
+    close = np.full(count, 10_000.0)
+    close[140:] = 10_000.0 * np.cumprod(np.full(60, 1.01))
+    frame = pd.DataFrame(
+        {
+            "close": close,
+            "atr": np.full(count, 20.0),
+            "available_at_ms": np.arange(count) * 900_000,
+            "trend_edge": signal,
+        }
+    )
+    fit_rows = np.arange(140)
+    select_rows = np.arange(140, 200)
+    params = FusionParams(horizons=(1,), penalties=(0.1, 10.0), hurdle=HURDLE, min_trades=30)
+    costs = CostModel(spread_bps=1.0, commission_bps=4.0, slippage_bps=1.0, funding_rate=0.0)
+    chosen = _select_model(
+        signal.reshape(-1, 1),
+        target,
+        fit_rows,
+        select_rows,
+        select_rows,
+        frame,
+        horizon=1,
+        kind="trend",
+        kept=(),
+        params=params,
+        costs=costs,
+    )
+    assert chosen.penalty == 10.0
+    assert math.isinf(chosen.hurdle)
+
+
+def test_a_clear_book_keeps_one_precommitted_hurdle():
+    count = 200
+    signal = np.linspace(-1.0, 1.0, count)
+    target = signal.copy()
+    close = 10_000.0 * np.cumprod(np.full(count, 1.002))
+    close = np.concatenate([[10_000.0], close[:-1]])
+    frame = pd.DataFrame(
+        {
+            "close": close,
+            "atr": np.full(count, 100.0),
+            "available_at_ms": np.arange(count) * 900_000,
+            "trend_edge": signal,
+        }
+    )
+    params = FusionParams(horizons=(1,), penalties=(0.1, 10.0), hurdle=1.0, min_trades=30)
+    costs = CostModel(spread_bps=1.0, commission_bps=4.0, slippage_bps=1.0, funding_rate=0.0)
+    chosen = _select_model(
+        signal.reshape(-1, 1),
+        target,
+        np.arange(140),
+        np.arange(140, 200),
+        np.arange(140, 200),
+        frame,
+        horizon=1,
+        kind="trend",
+        kept=(),
+        params=params,
+        costs=costs,
+    )
+    assert chosen.penalty == 0.1
+    assert chosen.hurdle == 1.0
+
+
+def test_validation_book_deploys_on_cost_or_bootstrap_and_otherwise_stays_flat():
+    costs = CostModel(spread_bps=1.0, commission_bps=4.0, slippage_bps=1.0, funding_rate=0.0)
+    round_trip = round_trip_fraction(costs)
+    fat = _book_from_gross(np.full(40, round_trip + 0.01), costs)
+    assert fat["deployed"]
+    assert fat["net_per_trade"] > round_trip
+
+    steady = _book_from_gross(np.full(40, round_trip + 0.0003), costs)
+    assert steady["trades"] >= 30
+    assert steady["net_per_trade"] < round_trip
+    assert steady["bootstrap_lower"] > 0.0
+    assert steady["deployed"]
+
+    noisy = _book_from_gross(np.array([0.01] * 20 + [-0.007] * 20), costs)
+    assert noisy["trades"] >= 30
+    assert 0.0 < noisy["net_per_trade"] < round_trip
+    assert noisy["bootstrap_lower"] <= 0.0
+    assert not noisy["deployed"]
+
+    short = _book_from_gross(np.full(5, 0.05), costs)
+    assert short["net_per_trade"] > round_trip
+    assert short["bootstrap_lower"] > 0.0
+    assert not short["deployed"]
+
+
+def _book_from_gross(gross: np.ndarray, costs: CostModel) -> dict:
+    moves = np.asarray(gross, dtype=np.float64)
+    close = np.empty(moves.size + 1)
+    close[0] = 10_000.0
+    for index, move in enumerate(moves):
+        close[index + 1] = close[index] * (1.0 + float(move))
+    frame = pd.DataFrame(
+        {
+            "close": close,
+            "atr": np.full(close.size, 10_000.0),
+            "available_at_ms": np.arange(close.size) * 86_400_000,
+        }
+    )
+    expected = np.full(close.size, 1.0)
+    return _validation_book(
+        frame,
+        np.arange(moves.size),
+        expected,
+        horizon=1,
+        hurdle=1.0,
+        costs=costs,
+        min_trades=30,
+    )
 
 
 def _specialized_book():

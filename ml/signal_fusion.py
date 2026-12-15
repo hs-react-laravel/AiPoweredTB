@@ -1,15 +1,17 @@
 """SmartBS Prediction Engine: fuse trend, regime, Gaussian, and TCN forecasts.
 
 Each component is already trained. The blend is a ridge regression from those
-point-in-time outputs to the ATR-scaled forward return. Coefficients are fit on the earlier part of the chronological validation
-block. The ridge penalty and the cost hurdle are chosen on the later part.
-The test block is scored once.
+point-in-time outputs to the ATR-scaled forward return. Coefficients are fit
+on the earlier part of the chronological validation block. The ridge penalty
+is the one with the lowest MAE on the later part. The cost hurdle is not
+searched: it is precommitted at one round trip. The test block is scored once.
 
-A position is long or short only when the expected return clears a multiple
-of the round-trip cost, measured in ATR. Otherwise it is flat. The gate
-compares the ensemble's net result after those costs with the same rule
-applied to each component. Directional accuracy is reported beside that
-result and is not the gate.
+The ridge is a filter, not a second forecast. A position takes a component's
+side only when the blend has that same sign and both clear the hurdle. On
+the validation slice, that confirmed book is deployed only when its net
+beats the same component traded raw. A copy of the best component only ties
+the winner, so it cannot pass the strict test gate. If no confirmed book
+beats its component, the engine stays flat.
 """
 
 from __future__ import annotations
@@ -41,7 +43,12 @@ ENGINE_NAME = "SmartBS Prediction Engine"
 MODEL_NAMES = ("ensemble", "gaussian", "tcn_classification", "tcn_return", "trend", "regime", "flat")
 COMPONENT_NAMES = ("gaussian", "tcn_classification", "tcn_return", "trend", "regime")
 PENALTIES = (0.1, 1.0, 10.0)
-HURDLES = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)
+HURDLE = 1.0
+MIN_TRADES = 30
+BOOTSTRAP_DRAWS = 1000
+BOOTSTRAP_BLOCK = 10
+BOOTSTRAP_QUANTILE = 0.05
+BOOTSTRAP_SEED = 0
 EDGES = ("g_edge", "c_edge", "r_mean", "trend_edge")
 
 
@@ -51,13 +58,14 @@ class FusionError(DataError):
 
 @dataclass(frozen=True)
 class FusionParams:
-    """Split, ridge grid, cost hurdle grid, and the shared direction horizons."""
+    """Split, ridge penalties, the precommitted cost hurdle, and the shared direction horizons."""
 
     horizons: tuple[int, ...] = (1, 4, 8)
     train_fraction: float = 0.70
     validation_fraction: float = 0.15
     penalties: tuple[float, ...] = PENALTIES
-    hurdles: tuple[float, ...] = HURDLES
+    hurdle: float = HURDLE
+    min_trades: int = MIN_TRADES
 
     def validate(self) -> None:
         if not self.horizons or tuple(sorted(set(self.horizons))) != tuple(self.horizons):
@@ -71,13 +79,19 @@ class FusionParams:
             raise FusionError("train and validation fractions must leave a test block")
         if not self.penalties or any(not np.isfinite(value) or value < 0 for value in self.penalties):
             raise FusionError("ridge penalties must be zero or positive")
-        if not self.hurdles or any(not np.isfinite(value) or value < 0 for value in self.hurdles):
-            raise FusionError("cost hurdles must be zero or positive")
+        if not np.isfinite(self.hurdle) or self.hurdle < 0:
+            raise FusionError("the cost hurdle must be zero or positive")
+        if isinstance(self.min_trades, bool) or not isinstance(self.min_trades, int) or self.min_trades < 1:
+            raise FusionError("the validation book needs a positive minimum trade count")
 
 
 @dataclass(frozen=True)
 class LinearModel:
-    """Validation ridge for one horizon, plus the cost multiple chosen beside it."""
+    """Validation ridge for one horizon, plus the precommitted cost multiple.
+
+    On the blend, the hurdle is infinite when no confirmed component book
+    beat its raw component on the validation slice.
+    """
 
     names: tuple[str, ...]
     center: np.ndarray
@@ -158,6 +172,10 @@ class PredictionEngine:
         kept_regimes: tuple[str, ...],
         models: dict[int, LinearModel],
         components: dict[str, str],
+        *,
+        blend_is_filter: bool = False,
+        confirmed: dict[int, str | None] | None = None,
+        sources: dict[int, LinearModel] | None = None,
     ) -> None:
         self.params = params
         self.costs = costs
@@ -166,17 +184,21 @@ class PredictionEngine:
         self.kept_regimes = kept_regimes
         self.models = models
         self.components = components
+        self.blend_is_filter = blend_is_filter
+        self.confirmed = {} if confirmed is None else confirmed
+        self.sources = {} if sources is None else sources
         self.bundle: ComponentBundle | None = None
         self.report: dict | None = None
 
     def predict(self, candles: pd.DataFrame) -> pd.DataFrame:
         """One row per candle and horizon.
 
-        ``expected_return`` is the ATR-scaled forward return. Probabilities
-        integrate a Gaussian of that mean and the validation residual width
-        across the sideways band. ``uncertainty`` is that residual standard
-        deviation. ``position`` is the cost-gated sign, and it is flat when
-        the expected return does not clear the validation hurdle.
+        ``expected_return`` is the blend's ATR-scaled mean. It confirms a
+        component; it is not the traded forecast. Probabilities integrate a
+        Gaussian of that mean and the validation residual width across the
+        sideways band. ``uncertainty`` is that residual standard deviation.
+        ``position`` is a component's side when the blend has the same sign
+        and both clear the precommitted hurdle. Otherwise it is flat.
         """
 
         if self.bundle is None:
@@ -199,7 +221,8 @@ class PredictionEngine:
                 "train_fraction": self.params.train_fraction,
                 "validation_fraction": self.params.validation_fraction,
                 "penalties": list(self.params.penalties),
-                "hurdles": list(self.params.hurdles),
+                "hurdle": self.params.hurdle,
+                "min_trades": self.params.min_trades,
             },
             "costs": {
                 "spread_bps": self.costs.spread_bps,
@@ -210,6 +233,9 @@ class PredictionEngine:
                 "ambiguity": self.costs.ambiguity,
             },
             "models": {str(horizon): model.to_dict() for horizon, model in self.models.items()},
+            "blend_is_filter": self.blend_is_filter,
+            "confirmed": {str(horizon): name for horizon, name in self.confirmed.items()},
+            "sources": {str(horizon): model.to_dict() for horizon, model in self.sources.items()},
         }
         (path / "engine.json").write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         if self.report is not None:
@@ -226,17 +252,26 @@ class PredictionEngine:
         payload = json.loads((path / "engine.json").read_text(encoding="utf-8"))
         if payload.get("engine_version") != ENGINE_VERSION:
             raise FusionError(f"engine version {payload.get('engine_version')} is not {ENGINE_VERSION}")
+        stored = payload["params"]
         params = FusionParams(
-            horizons=tuple(int(horizon) for horizon in payload["params"]["horizons"]),
-            train_fraction=float(payload["params"]["train_fraction"]),
-            validation_fraction=float(payload["params"]["validation_fraction"]),
-            penalties=tuple(float(value) for value in payload["params"]["penalties"]),
-            hurdles=tuple(float(value) for value in payload["params"]["hurdles"]),
+            horizons=tuple(int(horizon) for horizon in stored["horizons"]),
+            train_fraction=float(stored["train_fraction"]),
+            validation_fraction=float(stored["validation_fraction"]),
+            penalties=tuple(float(value) for value in stored["penalties"]),
+            hurdle=float(stored["hurdle"]) if "hurdle" in stored else HURDLE,
+            min_trades=int(stored["min_trades"]) if "min_trades" in stored else MIN_TRADES,
         )
         params.validate()
         costs = CostModel(**payload["costs"])
         costs.validate()
         models = {int(horizon): LinearModel.from_dict(model) for horizon, model in payload["models"].items()}
+        confirmed_payload = payload.get("confirmed", {})
+        confirmed = {
+            int(horizon): None if name is None else str(name) for horizon, name in confirmed_payload.items()
+        }
+        sources = {
+            int(horizon): LinearModel.from_dict(model) for horizon, model in payload.get("sources", {}).items()
+        }
         engine = cls(
             params,
             costs,
@@ -245,6 +280,9 @@ class PredictionEngine:
             tuple(payload["kept_regimes"]),
             models,
             dict(payload["components"]),
+            blend_is_filter=bool(payload.get("blend_is_filter", False)),
+            confirmed=confirmed,
+            sources=sources,
         )
         base = Path(root) if root is not None else Path()
         components = payload["components"]
@@ -296,6 +334,8 @@ def fit_prediction_engine(
         params.validation_fraction,
     )
     models: dict[int, LinearModel] = {}
+    confirmed: dict[int, str | None] = {}
+    sources: dict[int, LinearModel] = {}
     blocks = []
     for horizon in horizons:
         print(f"fitting horizon {horizon}", flush=True)
@@ -312,6 +352,9 @@ def fit_prediction_engine(
             band,
         )
         models[horizon] = fitted["ensemble"]
+        confirmed[horizon] = scores["confirmed_component"]
+        if scores["confirmed_component"] is not None:
+            sources[horizon] = fitted[scores["confirmed_component"]]
         blocks.append(scores)
     engine = PredictionEngine(
         params,
@@ -321,6 +364,9 @@ def fit_prediction_engine(
         kept,
         models,
         components or _default_components(),
+        blend_is_filter=True,
+        confirmed=confirmed,
+        sources=sources,
     )
     engine.bundle = bundle
     opens = frame["open_time_ms"].to_numpy(dtype=np.int64)
@@ -353,7 +399,9 @@ def fit_prediction_engine(
             "validation_rows": int(validation.size),
             "test_rows": int(test.size),
             "weights_fit_on": "earlier validation slice",
-            "hurdle_fit_on": "later validation slice",
+            "penalty_fit_on": "later validation slice, by MAE",
+            "hurdle": params.hurdle,
+            "position": "component side when the blend agrees and both clear the hurdle",
         },
         "kept_regimes": list(kept),
         "horizons": blocks,
@@ -431,6 +479,16 @@ def forecast_frame(frame: pd.DataFrame, engine: PredictionEngine) -> pd.DataFram
         probabilities = class_probabilities(expected, width, engine.band)
         uncertainty = np.full(len(frame), np.nan)
         uncertainty[finite] = model.residual_std
+        if engine.blend_is_filter:
+            source_name = engine.confirmed.get(horizon)
+            source = engine.sources.get(horizon)
+            if source_name is None or source is None:
+                position = _flat_position(cost_atr)
+            else:
+                component = source.predict(design_matrix(frame, horizon, source_name, engine.kept_regimes))
+                position = confirmed_position(component, expected, cost_atr, engine.params.hurdle)
+        else:
+            position = gated_position(expected, cost_atr, model.hurdle)
         pieces.append(
             pd.DataFrame(
                 {
@@ -442,7 +500,7 @@ def forecast_frame(frame: pd.DataFrame, engine: PredictionEngine) -> pd.DataFram
                     "p_sideways": probabilities[:, 1],
                     "p_up": probabilities[:, 2],
                     "uncertainty": uncertainty,
-                    "position": gated_position(expected, cost_atr, model.hurdle),
+                    "position": position,
                     "engine_version": ENGINE_VERSION,
                 }
             )
@@ -534,6 +592,28 @@ def round_trip_fraction(costs: CostModel) -> float:
     return (costs.spread_bps + 2.0 * costs.slippage_bps + 2.0 * costs.commission_bps) / 10_000.0
 
 
+def confirmed_position(
+    component: np.ndarray,
+    blend: np.ndarray,
+    cost_atr: np.ndarray,
+    hurdle: float,
+) -> np.ndarray:
+    """Component side when the blend agrees and both clear the hurdle. Otherwise flat."""
+
+    component_side = gated_position(component, cost_atr, hurdle)
+    blend_side = gated_position(blend, cost_atr, hurdle)
+    position = np.full(component_side.shape, np.nan)
+    known = np.isfinite(component_side) & np.isfinite(blend_side)
+    if not known.any():
+        return position
+    chosen = np.zeros(int(known.sum()), dtype=np.float64)
+    agree = component_side[known] == blend_side[known]
+    active = agree & (component_side[known] != 0.0)
+    chosen[active] = component_side[known][active]
+    position[known] = chosen
+    return position
+
+
 def gated_position(expected: np.ndarray, cost_atr: np.ndarray, hurdle: float) -> np.ndarray:
     """Sign of the forecast when it clears ``hurdle`` times the ATR cost. Otherwise flat."""
 
@@ -572,49 +652,21 @@ def score_policy(
 ) -> dict:
     """Net simple return of the non-overlapping policy. Flats count as zero."""
 
-    close = frame["close"].to_numpy(dtype=np.float64)
-    atr = frame["atr"].to_numpy(dtype=np.float64)
-    available = frame["available_at_ms"].to_numpy(dtype=np.int64)
-    cost = round_trip_fraction(costs)
-    nets = []
-    grosses = []
-    trades = 0
-    hits = 0
-    for index in decisions:
-        exit_index = int(index) + int(horizon)
-        if exit_index >= len(close):
-            continue
-        if not np.isfinite(expected[index]) or not np.isfinite(atr[index]) or atr[index] <= 0 or close[index] <= 0:
-            continue
-        if not np.isfinite(close[exit_index]):
-            continue
-        cost_atr = cost * close[index] / atr[index]
-        if abs(float(expected[index])) > hurdle * cost_atr:
-            side = float(np.sign(expected[index]))
-        else:
-            side = 0.0
-        gross = side * (close[exit_index] - close[index]) / close[index]
-        paid = 0.0
-        if side != 0.0:
-            instants = funding_times(int(available[index]), int(available[exit_index]), costs.funding_interval_ms)
-            paid = cost + side * costs.funding_rate * len(instants)
-            trades += 1
-            if gross > 0:
-                hits += 1
-        nets.append(gross - paid)
-        grosses.append(gross)
-    if not nets:
-        raise FusionError("the policy has no decision bars")
-    net = np.asarray(nets, dtype=np.float64)
-    gross = np.asarray(grosses, dtype=np.float64)
-    return {
-        "decisions": int(net.size),
-        "trades": int(trades),
-        "hit_rate": None if trades == 0 else hits / trades,
-        "gross_sum": float(gross.sum()),
-        "net_sum": float(net.sum()),
-        "net_mean": float(net.mean()),
-    }
+    net, gross, traded = _position_paths(frame, decisions, horizon, costs, expected=expected, hurdle=hurdle)
+    return _policy_summary(net, gross, traded)
+
+
+def score_positions(
+    frame: pd.DataFrame,
+    decisions: np.ndarray,
+    sides: np.ndarray,
+    horizon: int,
+    costs: CostModel,
+) -> dict:
+    """Net simple return of an already chosen position series. Flats count as zero."""
+
+    net, gross, traded = _position_paths(frame, decisions, horizon, costs, sides=sides)
+    return _policy_summary(net, gross, traded)
 
 
 def render_report(report: dict) -> str:
@@ -636,9 +688,10 @@ def render_report(report: dict) -> str:
         ),
         (
             "Component models stay as they were trained. The blend is a ridge from their "
-            "point-in-time outputs to the ATR-scaled forward return. Coefficients are fit on the "
-            "earlier part of the validation block. The penalty and the cost hurdle are chosen on "
-            f"the later part ({report['splits']['validation_rows']} validation bars in total). "
+            "point-in-time outputs to the ATR-scaled forward return, and it is used as a "
+            "filter rather than a second forecast. Coefficients are fit on the earlier part "
+            "of the validation block. The penalty is the lowest MAE on the later "
+            f"part ({report['splits']['validation_rows']} validation bars in total). "
             f"The purge drops {report['splits']['purged_train']} training bars and "
             f"{report['splits']['purged_validation']} validation bars whose labels reach the next block. "
             "The test block is scored once."
@@ -648,8 +701,12 @@ def render_report(report: dict) -> str:
             f"before funding (spread {report['costs']['spread_bps']:g}, "
             f"commission {report['costs']['commission_bps']:g} each side, "
             f"slippage {report['costs']['slippage_bps']:g} each side). "
-            "A position is taken only when the expected ATR return exceeds the chosen multiple of that cost. "
-            "Entries are non-overlapping. `flat` takes no position."
+            f"The cost multiple is precommitted at {report['splits']['hurdle']:g}. "
+            "A position takes a component's side only when the blend has the same sign and both "
+            "clear that multiple. The confirmed book is deployed only when its validation net "
+            "beats the raw component. A copy of the best component ties that component and fails "
+            "the strict gate. Otherwise the book is flat. Entries are non-overlapping. "
+            "`flat` takes no position."
         ),
         "",
         "## Gate",
@@ -732,12 +789,34 @@ def _fit_horizon(
     test_decisions = nonoverlapping(test, horizon)
     for kind in ("ensemble",) + COMPONENT_NAMES:
         matrix = design_matrix(frame, horizon, kind, kept)
-        chosen = _select_model(
-            matrix, target, fit_rows, select_decisions, frame, horizon, kind, kept, params, costs
+        fitted[kind] = _select_model(matrix, target, fit_rows, select_rows, kind, kept, params)
+    confirmed_name, confirmation = _choose_confirmation(
+        frame, select_decisions, fitted, horizon, kept, params, costs
+    )
+    if confirmed_name is None:
+        ensemble = fitted["ensemble"]
+        fitted["ensemble"] = LinearModel(
+            names=ensemble.names,
+            center=ensemble.center,
+            scale=ensemble.scale,
+            coefficients=ensemble.coefficients,
+            residual_std=ensemble.residual_std,
+            hurdle=math.inf,
+            penalty=ensemble.penalty,
         )
-        fitted[kind] = chosen
+    blend = fitted["ensemble"].predict(design_matrix(frame, horizon, "ensemble", kept))
+    for kind in ("ensemble",) + COMPONENT_NAMES:
+        chosen = fitted[kind]
+        matrix = design_matrix(frame, horizon, kind, kept)
         expected = chosen.predict(matrix)
-        trading = score_policy(frame, test_decisions, expected, horizon, chosen.hurdle, costs)
+        if kind == "ensemble" and confirmed_name is not None:
+            component = fitted[confirmed_name].predict(design_matrix(frame, horizon, confirmed_name, kept))
+            sides = confirmed_position(component, blend, _cost_atr(frame, costs), params.hurdle)
+            trading = score_positions(frame, test_decisions, sides, horizon, costs)
+        elif kind == "ensemble":
+            trading = score_policy(frame, test_decisions, np.zeros(len(frame)), horizon, math.inf, costs)
+        else:
+            trading = score_policy(frame, test_decisions, expected, horizon, params.hurdle, costs)
         trading["model"] = kind
         trading["hurdle"] = None if math.isinf(chosen.hurdle) else chosen.hurdle
         trading["penalty"] = chosen.penalty
@@ -750,6 +829,7 @@ def _fit_horizon(
     flat["prediction"] = None
     rows.append(flat)
     ensemble = fitted["ensemble"]
+    chosen_row = next((row for row in confirmation if row["component"] == confirmed_name), None)
     return fitted, {
         "horizon": horizon,
         "fit_rows": int(fit_rows.size),
@@ -757,6 +837,11 @@ def _fit_horizon(
         "residual_std": ensemble.residual_std,
         "penalty": ensemble.penalty,
         "hurdle": None if math.isinf(ensemble.hurdle) else ensemble.hurdle,
+        "confirmed_component": confirmed_name,
+        "validation_raw_net": None if chosen_row is None else chosen_row["raw_net"],
+        "validation_confirmed_net": None if chosen_row is None else chosen_row["confirmed_net"],
+        "deployed": confirmed_name is not None,
+        "confirmation": confirmation,
         "coefficients": [
             {"name": name, "weight": float(weight)}
             for name, weight in zip(("intercept",) + ensemble.names, ensemble.coefficients)
@@ -768,36 +853,32 @@ def _fit_horizon(
 def _select_model(
     matrix: np.ndarray,
     target: np.ndarray,
-    validation: np.ndarray,
-    decisions: np.ndarray,
-    frame: pd.DataFrame,
-    horizon: int,
+    fit_rows: np.ndarray,
+    select_rows: np.ndarray,
     kind: str,
     kept: tuple[str, ...],
     params: FusionParams,
-    costs: CostModel,
 ) -> LinearModel:
-    """Pick the penalty and hurdle on validation net return. A non-positive book stays flat."""
+    """Pick the penalty by later-slice MAE. The hurdle stays at the precommitted multiple."""
 
     model_names = feature_names(kind, kept)
     if len(model_names) != matrix.shape[1]:
         raise FusionError("feature names do not match the design matrix")
+    if fit_rows.size == 0 or select_rows.size == 0:
+        raise FusionError("the penalty needs both a fit slice and a later validation slice")
     best: LinearModel | None = None
-    best_net = -np.inf
     best_mae = np.inf
     for penalty in params.penalties:
-        coefficients, center, scale = fit_ridge(matrix[validation], target[validation], penalty)
-        fitted = _apply(matrix[validation], coefficients, center, scale)
-        residual = target[validation] - fitted
+        coefficients, center, scale = fit_ridge(matrix[fit_rows], target[fit_rows], penalty)
+        fitted = _apply(matrix[fit_rows], coefficients, center, scale)
+        residual = target[fit_rows] - fitted
         width = float(np.std(residual, ddof=1))
         width = width if np.isfinite(width) and width > 1e-3 else 1e-3
-        mae = float(np.mean(np.abs(residual)))
-        full = _apply(matrix, coefficients, center, scale)
-        hurdle, net_sum = _best_hurdle(frame, decisions, full, horizon, params.hurdles, costs)
-        better = net_sum > best_net + 1e-15
-        tied = abs(net_sum - best_net) <= 1e-15 and mae < best_mae
-        if best is None or better or tied:
-            best_net = net_sum
+        held_out = target[select_rows] - _apply(matrix[select_rows], coefficients, center, scale)
+        if not np.isfinite(held_out).all():
+            raise FusionError("validation MAE needs a finite later slice")
+        mae = float(np.mean(np.abs(held_out)))
+        if best is None or mae < best_mae - 1e-15 or (abs(mae - best_mae) <= 1e-15 and penalty > best.penalty):
             best_mae = mae
             best = LinearModel(
                 names=model_names,
@@ -805,55 +886,203 @@ def _select_model(
                 scale=scale,
                 coefficients=coefficients,
                 residual_std=width,
-                hurdle=hurdle,
+                hurdle=float(params.hurdle),
                 penalty=float(penalty),
             )
     if best is None:
         raise FusionError("the validation search did not produce a model")
-    if best_net <= 1e-15:
-        best = LinearModel(
-            names=best.names,
-            center=best.center,
-            scale=best.scale,
-            coefficients=best.coefficients,
-            residual_std=best.residual_std,
-            hurdle=math.inf,
-            penalty=best.penalty,
-        )
     return best
 
 
-def _best_hurdle(
+def _choose_confirmation(
+    frame: pd.DataFrame,
+    decisions: np.ndarray,
+    fitted: dict[str, LinearModel],
+    horizon: int,
+    kept: tuple[str, ...],
+    params: FusionParams,
+    costs: CostModel,
+) -> tuple[str | None, list[dict]]:
+    """Deploy a confirmed component only when its validation net beats that component raw.
+
+    The eligible book with the largest validation net is the one that is traded.
+    Copying the raw winner is not eligible: the confirmed net has to be strictly
+    larger, which is also what the test gate requires against the best baseline.
+    """
+
+    blend = fitted["ensemble"].predict(design_matrix(frame, horizon, "ensemble", kept))
+    cost = _cost_atr(frame, costs)
+    chosen: str | None = None
+    best_net = -np.inf
+    rows = []
+    for kind in COMPONENT_NAMES:
+        expected = fitted[kind].predict(design_matrix(frame, horizon, kind, kept))
+        raw = score_policy(frame, decisions, expected, horizon, params.hurdle, costs)
+        sides = confirmed_position(expected, blend, cost, params.hurdle)
+        confirmed = score_positions(frame, decisions, sides, horizon, costs)
+        beats = confirmed["net_sum"] > raw["net_sum"] + 1e-15
+        rows.append(
+            {
+                "component": kind,
+                "raw_net": raw["net_sum"],
+                "raw_trades": raw["trades"],
+                "confirmed_net": confirmed["net_sum"],
+                "confirmed_trades": confirmed["trades"],
+                "beats_raw": bool(beats),
+            }
+        )
+        if beats and confirmed["net_sum"] > best_net + 1e-15:
+            chosen = kind
+            best_net = confirmed["net_sum"]
+    return chosen, rows
+
+
+def _validation_book(
     frame: pd.DataFrame,
     decisions: np.ndarray,
     expected: np.ndarray,
     horizon: int,
-    hurdles: tuple[float, ...],
+    hurdle: float,
     costs: CostModel,
-) -> tuple[float, float]:
-    chosen = math.inf
-    best_net = -np.inf
-    for hurdle in tuple(hurdles) + (math.inf,):
-        net_sum = score_policy(frame, decisions, expected, horizon, hurdle, costs)["net_sum"]
-        if net_sum > best_net + 1e-15 or (abs(net_sum - best_net) <= 1e-15 and hurdle > chosen):
-            best_net = net_sum
-            chosen = hurdle
-    return chosen, best_net
+    min_trades: int,
+) -> dict:
+    """Trade count, mean net per trade, and the block-bootstrap lower bound."""
+
+    net, _gross, traded = _position_paths(frame, decisions, horizon, costs, expected=expected, hurdle=hurdle)
+    trade_nets = net[traded]
+    count = int(trade_nets.size)
+    net_per_trade = None if count == 0 else float(trade_nets.mean())
+    lower = None if count < 2 else _block_bootstrap_lower(trade_nets)
+    clears_cost = (
+        count >= min_trades and net_per_trade is not None and net_per_trade > round_trip_fraction(costs)
+    )
+    clears_bootstrap = count >= min_trades and lower is not None and lower > 0.0
+    return {
+        "trades": count,
+        "net_per_trade": net_per_trade,
+        "bootstrap_lower": lower,
+        "deployed": bool(clears_cost or clears_bootstrap),
+    }
+
+
+def _block_bootstrap_lower(values: np.ndarray) -> float:
+    """One-sided lower bound on the mean from a circular block bootstrap.
+
+    The block length, draw count, quantile, and seed are fixed. They are not
+    chosen from the same book that the bound is asked to clear.
+    """
+
+    series = np.asarray(values, dtype=np.float64)
+    count = int(series.size)
+    if count < 2 or not np.isfinite(series).all():
+        return -math.inf
+    width = min(BOOTSTRAP_BLOCK, count)
+    blocks = (count + width - 1) // width
+    starts = np.random.default_rng(BOOTSTRAP_SEED).integers(0, count, size=(BOOTSTRAP_DRAWS, blocks))
+    index = (starts[..., None] + np.arange(width)) % count
+    means = series[index].reshape(BOOTSTRAP_DRAWS, blocks * width)[:, :count].mean(axis=1)
+    return float(np.quantile(means, BOOTSTRAP_QUANTILE))
+
+
+def _policy_summary(net: np.ndarray, gross: np.ndarray, traded: np.ndarray) -> dict:
+    if net.size == 0:
+        raise FusionError("the policy has no decision bars")
+    trades = int(traded.sum())
+    hits = int(np.sum(traded & (gross > 0)))
+    return {
+        "decisions": int(net.size),
+        "trades": trades,
+        "hit_rate": None if trades == 0 else hits / trades,
+        "gross_sum": float(gross.sum()),
+        "net_sum": float(net.sum()),
+        "net_mean": float(net.mean()),
+    }
+
+
+def _cost_atr(frame: pd.DataFrame, costs: CostModel) -> np.ndarray:
+    cost = round_trip_fraction(costs)
+    close = frame["close"].to_numpy(dtype=np.float64)
+    atr = frame["atr"].to_numpy(dtype=np.float64)
+    known = np.isfinite(close) & np.isfinite(atr) & (atr > 0) & (close > 0)
+    series = np.full(len(frame), np.nan)
+    series[known] = cost * close[known] / atr[known]
+    return series
+
+
+def _flat_position(cost_atr: np.ndarray) -> np.ndarray:
+    position = np.full(np.asarray(cost_atr).shape, np.nan)
+    known = np.isfinite(cost_atr) & (np.asarray(cost_atr, dtype=np.float64) >= 0)
+    position[known] = 0.0
+    return position
+
+
+def _position_paths(
+    frame: pd.DataFrame,
+    decisions: np.ndarray,
+    horizon: int,
+    costs: CostModel,
+    expected: np.ndarray | None = None,
+    hurdle: float | None = None,
+    sides: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per-decision net, gross, and whether that decision took a trade."""
+
+    close = frame["close"].to_numpy(dtype=np.float64)
+    atr = frame["atr"].to_numpy(dtype=np.float64)
+    available = frame["available_at_ms"].to_numpy(dtype=np.int64)
+    cost = round_trip_fraction(costs)
+    nets = []
+    grosses = []
+    traded = []
+    for index in decisions:
+        exit_index = int(index) + int(horizon)
+        if exit_index >= len(close):
+            continue
+        if atr[index] <= 0 or close[index] <= 0 or not np.isfinite(atr[index]) or not np.isfinite(close[index]):
+            continue
+        if not np.isfinite(close[exit_index]):
+            continue
+        if sides is not None:
+            side = float(sides[index])
+            if not np.isfinite(side):
+                continue
+        else:
+            if expected is None or hurdle is None or not np.isfinite(expected[index]):
+                continue
+            cost_atr = cost * close[index] / atr[index]
+            if abs(float(expected[index])) > hurdle * cost_atr:
+                side = float(np.sign(expected[index]))
+            else:
+                side = 0.0
+        gross = side * (close[exit_index] - close[index]) / close[index]
+        paid = 0.0
+        took = side != 0.0
+        if took:
+            instants = funding_times(int(available[index]), int(available[exit_index]), costs.funding_interval_ms)
+            paid = cost + side * costs.funding_rate * len(instants)
+        nets.append(gross - paid)
+        grosses.append(gross)
+        traded.append(took)
+    return (
+        np.asarray(nets, dtype=np.float64),
+        np.asarray(grosses, dtype=np.float64),
+        np.asarray(traded, dtype=bool),
+    )
 
 
 def _selection_split(validation: np.ndarray, horizon: int) -> tuple[np.ndarray, np.ndarray]:
-    """Fit on the earlier validation bars. Choose the hurdle after a purge, on the later bars."""
+    """Fit on the earlier validation bars. Score the book after a purge, on the later bars."""
 
     rows = np.asarray(validation, dtype=np.int64)
     if rows.size < 40:
-        raise FusionError("the validation block is too small to separate the fit from the hurdle")
+        raise FusionError("the validation block is too small to separate the fit from the book")
     cut = int(rows.size * 0.7)
     fit_rows = rows[:cut]
     select_rows = rows[cut:]
     boundary = int(select_rows[0])
     fit_rows = fit_rows[fit_rows + int(horizon) < boundary]
     if fit_rows.size < 20 or select_rows.size < 10:
-        raise FusionError("the validation split left too few bars to fit or to choose a hurdle")
+        raise FusionError("the validation split left too few bars to fit or to score the book")
     return fit_rows, select_rows
 
 
@@ -992,18 +1221,35 @@ def _normal_cdf(values: np.ndarray) -> np.ndarray:
 
 def _horizon_lines(block: dict) -> list[str]:
     hurdle = "flat" if block["hurdle"] is None else f"{block['hurdle']:g}"
+    confirmed = block.get("confirmed_component") or "flat"
     lines = [
         f"## Horizon {block['horizon']}",
         "",
         (
-            f"Fit rows {block['fit_rows']}. Hurdle rows {block['select_rows']}. "
+            f"Fit rows {block['fit_rows']}. Validation rows {block['select_rows']}. "
             f"Ensemble residual standard deviation {block['residual_std']:.4f}. "
-            f"Penalty {block['penalty']:g}. Cost multiple {hurdle}."
+            f"Penalty {block['penalty']:g} by validation MAE. Cost multiple {hurdle}. "
+            f"Confirmed component `{confirmed}`. "
+            f"Validation confirmed net {_money(block.get('validation_confirmed_net'))}. "
+            f"Validation raw net {_money(block.get('validation_raw_net'))}."
         ),
         "",
-        "| model | decisions | trades | hit rate | gross sum | net sum | net mean | MAE | log loss |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| component | raw trades | raw net | confirmed trades | confirmed net | beats raw |",
+        "| --- | ---: | ---: | ---: | ---: | --- |",
     ]
+    for row in block.get("confirmation", []):
+        lines.append(
+            f"| {row['component']} | {row['raw_trades']} | {row['raw_net']:.6f} | "
+            f"{row['confirmed_trades']} | {row['confirmed_net']:.6f} | "
+            f"{'yes' if row['beats_raw'] else 'no'} |"
+        )
+    lines.extend(
+        [
+            "",
+            "| model | decisions | trades | hit rate | gross sum | net sum | net mean | MAE | log loss |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
     for row in block["models"]:
         prediction = row["prediction"] or {}
         lines.append(
@@ -1025,6 +1271,12 @@ def _fmt(value: object) -> str:
     if value is None:
         return ""
     return f"{float(value):.4f}"
+
+
+def _money(value: object) -> str:
+    if value is None:
+        return "n/a"
+    return f"{float(value):.6f}"
 
 
 if __name__ == "__main__":
