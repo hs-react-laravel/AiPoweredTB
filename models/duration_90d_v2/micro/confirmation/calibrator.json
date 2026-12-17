@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0",
+  "horizon": 9,
+  "target": "confirmation",
+  "quantiles": [
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    0.9
+  ],
+  "min_observations": 100,
+  "min_events": 30,
+  "event_balanced": true,
+  "offsets": [
+    0.0,
+    0.0,
+    -0.06770206997691774,
+    0.0530936231746002,
+    0.2293759784652334
+  ],
+  "interval_corrections": {
+    "50": 0.0,
+    "80": 0.0
+  },
+  "training_info": {
+    "observations": 767,
+    "unique_events": 194,
+    "event_balanced": true,
+    "effective_sample_size": 461.4745938371263
+  }
+}

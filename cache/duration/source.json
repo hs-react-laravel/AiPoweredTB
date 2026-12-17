@@ -1,0 +1,6 @@
+{
+  "candles_sha256": "26054894ec4d7bdaaf60f26e321b6ad430002952648541da74e0f2ef77b7aefe",
+  "classifier": "models\\swing_classifier",
+  "reference": "a90b24a",
+  "days": 360
+}

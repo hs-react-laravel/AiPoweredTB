@@ -138,11 +138,9 @@ def load_candles(path: str) -> pd.DataFrame:
 def prepare(args: argparse.Namespace) -> None:
     from ml.swing_duration.dataset import prepare_duration_dataset
 
-    module_name, class_name = args.classifier_factory.split(":", 1)
-    classifier = getattr(
-        importlib.import_module(module_name),
-        class_name,
-    )()
+    from ml.swing_classifier.predict import SwingClassifier
+
+    classifier = SwingClassifier.load(args.classifier)
 
     candles = load_candles(args.candles)
     candles = candles.sort_values("open_time_ms").reset_index(drop=True)
@@ -168,7 +166,7 @@ def prepare(args: argparse.Namespace) -> None:
 
     meta = {
         "candles_sha256": digest(Path(args.candles)),
-        "factory": args.classifier_factory,
+        "classifier": str(args.classifier),
         "reference": "a90b24a",
     }
     if args.days is not None:
@@ -611,7 +609,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--prepared", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--candles")
-    parser.add_argument("--classifier-factory")
+    parser.add_argument(
+        "--classifier",
+        type=Path,
+        default=Path("models/swing_classifier"),
+        help="Directory containing the trained swing classifier",
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--scale", choices=tuple(SCALES))
     parser.add_argument(
@@ -640,8 +643,6 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.candles:
-        if not args.classifier_factory:
-            parser.error("--classifier-factory required with --candles")
         prepare(args)
 
     if args.prepare_only:

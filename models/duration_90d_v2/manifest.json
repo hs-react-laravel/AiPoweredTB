@@ -1,0 +1,25 @@
+{
+  "reference": "a90b24a",
+  "status": "complete",
+  "models": {
+    "micro": {
+      "pivot": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "confirmation": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "survival": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "dataset_sha256": "e69b638720663cfa2fadf641b721cb0baf6914b4254b644d5d81c0dc1ea8f766"
+    }
+  },
+  "days": 90
+}

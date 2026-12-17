@@ -82,10 +82,14 @@ def build_duration_features(
 
         if (
             current.pivot_index
-            <= previous.pivot_index
+            < previous.pivot_index
         ):
             raise ValueError(
-                "Pivot indices must increase"
+                "Pivot indices must not decrease: "
+                f"previous={previous.pivot_index}, "
+                f"current={current.pivot_index}, "
+                f"previous_confirm={previous.confirm_index}, "
+                f"current_confirm={current.confirm_index}"
             )
 
     result = np.full(
