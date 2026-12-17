@@ -1,0 +1,73 @@
+{
+  "symbol": "BTCUSDT",
+  "timeframe": "15m",
+  "scale": "major",
+  "current_price": 47602.8,
+  "atr": 159.05421897581527,
+  "horizon_bars": 213,
+  "open_time_ms": 1797119100000,
+  "probabilities": {
+    "HIGH": 0.8838490975172069,
+    "LOW": 0.0,
+    "NO_EVENT": 0.11615090248279314
+  },
+  "structure_probabilities": {
+    "HH": 0.10501067031233258,
+    "HL": 0.0,
+    "LH": 0.7788384272048743,
+    "LL": 0.0,
+    "NO_EVENT": 0.11615090248279314
+  },
+  "primary_scenario": {
+    "swing_family": "HIGH",
+    "pivot_status": "unknown",
+    "magnitude_atr": {
+      "q10": 16.265202042731648,
+      "q50": 21.375739702207817,
+      "q90": 29.511587466539577
+    },
+    "target_price": {
+      "q10": 50189.84900739052,
+      "q50": 51002.70158336499,
+      "q90": 52296.742495226914
+    },
+    "pivot_bars": {
+      "q10": 1.0,
+      "q50": 13.0,
+      "q90": 83.0
+    },
+    "confirmation_bars": {
+      "q10": 4.0,
+      "q50": 28.0,
+      "q90": 114.0
+    }
+  },
+  "alternates": {},
+  "fusion": {
+    "classifier_event_probability": 0.8726278999761865,
+    "survival_event_probability": 0.8950702950582272,
+    "classifier_weight": 0.5,
+    "fused_event_probability": 0.8838490975172069
+  },
+  "duration_manifest": {
+    "pivot": {
+      "selected": "abstain",
+      "deployment_approved": false,
+      "artifacts": []
+    },
+    "confirmation": {
+      "selected": "abstain",
+      "deployment_approved": false,
+      "artifacts": []
+    },
+    "survival": {
+      "selected": "abstain",
+      "deployment_approved": false,
+      "artifacts": []
+    }
+  },
+  "structural_consistency": true,
+  "joint_confidence": null,
+  "model_version": "joint_swing_v1",
+  "inference_days": 360
+}

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
 
 from ml.joint_swing.config import MAGNITUDE_TARGET, SCALES
+
+MAGNITUDE_SIDES = ("high", "low")
 from ml.joint_swing.contracts import (
     quantile_dict_from_array,
     structure_probabilities,
@@ -48,7 +50,105 @@ def classification_from_row(row: pd.Series, scale: str) -> dict[str, Any]:
     }
 
 
+def magnitude_model_path(
+    magnitude_root: Path,
+    scale: str,
+    side: str,
+    *,
+    target: str = MAGNITUDE_TARGET,
+) -> Path:
+    return magnitude_root / scale / side / target
+
+
+def magnitude_model_ready(
+    magnitude_root: Path,
+    scale: str,
+    side: str,
+    *,
+    target: str = MAGNITUDE_TARGET,
+) -> bool:
+    path = magnitude_model_path(magnitude_root, scale, side, target=target)
+    return (path / "metadata.json").is_file()
+
+
+def trained_magnitude_scales(magnitude_root: Path) -> set[str]:
+    report_path = magnitude_root / "magnitude_report.json"
+    if report_path.is_file():
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+        return {str(name) for name in payload}
+
+    scales: set[str] = set()
+    if not magnitude_root.is_dir():
+        return scales
+
+    for child in magnitude_root.iterdir():
+        if not child.is_dir():
+            continue
+        if magnitude_model_ready(magnitude_root, child.name, "high") and magnitude_model_ready(
+            magnitude_root, child.name, "low"
+        ):
+            scales.add(child.name)
+    return scales
+
+
+def missing_magnitude_artifacts(
+    magnitude_root: Path,
+    scales: Iterable[str],
+    *,
+    target: str = MAGNITUDE_TARGET,
+) -> list[str]:
+    missing: list[str] = []
+    for scale in scales:
+        for side in MAGNITUDE_SIDES:
+            rel = magnitude_model_path(
+                magnitude_root,
+                scale,
+                side,
+                target=target,
+            )
+            if not (rel / "metadata.json").is_file():
+                missing.append(str(rel / "metadata.json"))
+    return missing
+
+
+def validate_magnitude_for_scales(
+    magnitude_root: Path,
+    scales: Iterable[str],
+) -> None:
+    scale_list = list(scales)
+    missing = missing_magnitude_artifacts(magnitude_root, scale_list)
+    if not missing:
+        return
+
+    trained = sorted(trained_magnitude_scales(magnitude_root))
+    lines = [
+        "Swing magnitude models are missing for this predict run.",
+        f"Magnitude root: {magnitude_root}",
+        "Missing files:",
+        *[f"  - {path}" for path in missing],
+    ]
+    if trained:
+        lines.append(
+            f"Trained scales in magnitude_report: {', '.join(trained)}"
+        )
+        lines.append(
+            "Use --scale with a trained scale, e.g. --scale major, "
+            "or retrain magnitude with --scale all."
+        )
+    else:
+        lines.append(
+            "No magnitude_report.json or quantile models found. "
+            "Run: python -m ml.swing_magnitude.train --scale all"
+        )
+    raise FileNotFoundError("\n".join(lines))
+
+
 def load_magnitude_model(path: Path) -> QuantileModel:
+    if not (path / "metadata.json").is_file():
+        raise FileNotFoundError(
+            f"Magnitude model not found at {path} "
+            f"(expected metadata.json and q*.txt boosters)"
+        )
     return QuantileModel.load(path)
 
 
@@ -236,7 +336,11 @@ def inspect_dependency_paths(
 ) -> dict[str, Any]:
     report: dict[str, Any] = {
         "classifier": {"path": str(classifier), "ok": classifier.is_dir()},
-        "magnitude": {"path": str(magnitude), "ok": magnitude.is_dir()},
+        "magnitude": {
+            "path": str(magnitude),
+            "ok": magnitude.is_dir(),
+            "scales": {},
+        },
         "duration": {"path": str(duration), "ok": False, "scales": {}},
         "horizon_alignment": True,
     }
@@ -255,6 +359,17 @@ def inspect_dependency_paths(
                     for target in ("pivot", "confirmation", "survival")
                 },
             }
+
+    trained = sorted(trained_magnitude_scales(magnitude))
+    report["magnitude"]["trained_scales"] = trained
+    report["magnitude"]["complete"] = trained == sorted(SCALES)
+    for scale in SCALES:
+        report["magnitude"]["scales"][scale] = {
+            "leg_magnitude_atr": {
+                side: magnitude_model_ready(magnitude, scale, side)
+                for side in MAGNITUDE_SIDES
+            }
+        }
 
     magnitude_report = magnitude / "magnitude_report.json"
     if magnitude_report.is_file():
