@@ -13,7 +13,10 @@ from ml.structure_forecast.dataset import (
     feature_matrix,
 )
 
-from ml.swing_magnitude.evaluate import evaluate_pivot_groups
+from ml.swing_magnitude.evaluate import (
+    evaluate_pivot_groups,
+    print_pivot_group_report,
+)
 
 class QuantileModel:
     def __init__(self):
@@ -315,6 +318,7 @@ def train_quantile_target(
         baseline,
     )
 
+    # Evaluate future and existing pivots separately.
     report["pivot_groups"] = evaluate_pivot_groups(
         model=model,
         frame=blocks["test"],
@@ -323,6 +327,10 @@ def train_quantile_target(
     )
 
     if progress is not None:
+        print_pivot_group_report(
+            report["pivot_groups"]
+        )
+        
         print("\n TARGET EVALUATION")
         print("-" * 50)
 

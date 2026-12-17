@@ -244,6 +244,8 @@ def inspect_scale(scale, frame):
         .to_string(index=False)
     )
 
+    identity_report = inspect_event_identity(frame)
+
     return {
         "scale": scale,
         "rows": int(len(frame)),
@@ -255,8 +257,107 @@ def inspect_scale(scale, frame):
             count == 0
             for count in checks.values()
         ),
+        **identity_report,
     }
 
+def filter_candles(
+    candles,
+    days=None,
+    start=None,
+    end=None,
+):
+    candles = candles.sort_values(
+        "open_time_ms"
+    ).reset_index(drop=True)
+
+    original_count = len(candles)
+
+    if candles.empty:
+        raise ValueError("No historical candles")
+
+    if days is not None and days <= 0:
+        raise ValueError("--days must be positive")
+
+    if days is not None and start is not None:
+        raise ValueError(
+            "Use either --days or --start"
+        )
+
+    if end is not None:
+        end_ms = int(
+            pd.Timestamp(end, tz="UTC").timestamp()
+            * 1000
+        )
+
+        candles = candles.loc[
+            candles["open_time_ms"] < end_ms
+        ]
+
+    if candles.empty:
+        raise ValueError("No candles before end date")
+
+    if days is not None:
+
+        latest_ms = int(
+            candles["open_time_ms"].max()
+        )
+
+        start_ms = (
+            latest_ms
+            - days * 24 * 60 * 60 * 1000
+        )
+
+        candles = candles.loc[
+            candles["open_time_ms"] > start_ms
+        ]
+
+    elif start is not None:
+
+        start_ms = int(
+            pd.Timestamp(start, tz="UTC").timestamp()
+            * 1000
+        )
+
+        candles = candles.loc[
+            candles["open_time_ms"] >= start_ms
+        ]
+
+    candles = candles.reset_index(drop=True)
+
+    if candles.empty:
+        raise ValueError(
+            "No candles in selected time range"
+        )
+
+    start_date = pd.to_datetime(
+        candles["open_time_ms"].min(),
+        unit="ms",
+        utc=True,
+    )
+
+    end_date = pd.to_datetime(
+        candles["open_time_ms"].max(),
+        unit="ms",
+        utc=True,
+    )
+
+    print("\n" + "=" * 70)
+    print("SELECTED DATA RANGE")
+    print("=" * 70)
+
+    print(f"Original candles : {original_count:,}")
+    print(f"Selected candles : {len(candles):,}")
+    print(f"Start date       : {start_date}")
+    print(f"End date         : {end_date}")
+
+    print(
+        f"Data reduction   : "
+        f"{1 - len(candles) / original_count:.2%}"
+    )
+
+    print("=" * 70, flush=True)
+
+    return candles
 
 def main():
 
@@ -305,6 +406,27 @@ def main():
         default="intermediate",
     )
 
+    parser.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Use only the most recent N days",
+    )
+
+    parser.add_argument(
+        "--start",
+        type=str,
+        default=None,
+        help="Start date, YYYY-MM-DD (UTC)",
+    )
+
+    parser.add_argument(
+        "--end",
+        type=str,
+        default=None,
+        help="Exclusive end date, YYYY-MM-DD (UTC)",
+    )
+
     args = parser.parse_args()
 
     print_section("WEEK 11 DATASET INSPECTION")
@@ -326,6 +448,14 @@ def main():
         )
 
     print(f"Loaded {len(candles):,} candles")
+
+    # NEW: Reduce dataset before feature preparation
+    candles = filter_candles(
+        candles,
+        days=args.days,
+        start=args.start,
+        end=args.end,
+    )
 
     print("[2/3] Loading swing classifier...")
 
@@ -374,6 +504,195 @@ def main():
 
     print("\nInspection completed.", flush=True)
 
+
+def inspect_event_identity(frame):
+
+    print_section("EVENT IDENTITY ANALYSIS")
+
+    events = frame.loc[
+        frame["ready"].astype(bool)
+        & frame["event"].eq(1)
+    ].copy()
+
+    if events.empty:
+        raise ValueError("No ready event rows")
+
+    if (events["event_id"] < 0).any():
+        raise ValueError("Invalid event IDs")
+
+    groups = events.groupby("event_id")
+
+    counts = groups.size()
+
+    unique_events = len(counts)
+
+    print(
+        f"Event observations       : "
+        f"{len(events):,}"
+    )
+
+    print(
+        f"Unique swing events      : "
+        f"{unique_events:,}"
+    )
+
+    print(
+        f"Mean rows per event      : "
+        f"{counts.mean():.2f}"
+    )
+
+    print(
+        f"Median rows per event    : "
+        f"{counts.median():.2f}"
+    )
+
+    print(
+        f"Maximum rows per event   : "
+        f"{counts.max():,}"
+    )
+
+    print_section("EVENT ROW DISTRIBUTION")
+
+    print(
+        counts.describe(
+            percentiles=[
+                0.10,
+                0.25,
+                0.50,
+                0.75,
+                0.90,
+                0.95,
+                0.99,
+            ]
+        ).round(2).to_string()
+    )
+
+    print_section("EVENT IDENTITY VALIDATION")
+
+    inconsistent_pivots = (
+        groups["pivot_index"].nunique() > 1
+    ).sum()
+
+    inconsistent_confirmations = (
+        groups["confirm_index"].nunique() > 1
+    ).sum()
+
+    inconsistent_directions = (
+        groups["event_direction"].nunique() > 1
+    ).sum()
+
+    incorrect_label_end = (
+        events["confirm_index"]
+        != events["label_end"]
+    ).sum()
+
+    invalid_pivot_order = (
+        events["pivot_index"]
+        > events["confirm_index"]
+    ).sum()
+
+    invalid_confirmation_order = (
+        events["confirm_index"]
+        <= events["bar_index"]
+    ).sum()
+
+    checks = {
+        "Inconsistent pivot indices":
+            inconsistent_pivots,
+
+        "Inconsistent confirmations":
+            inconsistent_confirmations,
+
+        "Inconsistent directions":
+            inconsistent_directions,
+
+        "Incorrect label end":
+            incorrect_label_end,
+
+        "Invalid pivot order":
+            invalid_pivot_order,
+
+        "Invalid confirmation order":
+            invalid_confirmation_order,
+    }
+
+    for name, count in checks.items():
+
+        status = "PASS" if count == 0 else "FAIL"
+
+        print(
+            f"{name:<35}"
+            f"{int(count):>8,} "
+            f"[{status}]"
+        )
+
+    print_section("EVENT SPLIT VALIDATION")
+
+    masks = chronological_masks(frame)
+
+    split_events = {}
+
+    for name, mask in masks.items():
+
+        block = frame.loc[
+            mask & frame["event"].eq(1)
+        ]
+
+        split_events[name] = set(
+            block["event_id"].astype(int)
+        )
+
+        print(
+            f"{name:<15}"
+            f" rows={len(block):>9,}"
+            f" unique_events="
+            f"{len(split_events[name]):>7,}"
+        )
+
+    print("\nChecking shared events:")
+
+    names = list(split_events)
+
+    overlap_total = 0
+
+    for i, left in enumerate(names):
+
+        for right in names[i + 1:]:
+
+            shared = (
+                split_events[left]
+                & split_events[right]
+            )
+
+            overlap_total += len(shared)
+
+            status = (
+                "PASS" if not shared else "FAIL"
+            )
+
+            print(
+                f"{left:<12} vs "
+                f"{right:<12}: "
+                f"{len(shared):>6,} "
+                f"[{status}]"
+            )
+
+    passed = (
+        all(count == 0 for count in checks.values())
+        and overlap_total == 0
+    )
+
+    print(
+        f"\nEvent identity validation: "
+        f"{'PASS' if passed else 'FAIL'}"
+    )
+
+    return {
+        "unique_events": int(unique_events),
+        "mean_rows_per_event": float(counts.mean()),
+        "max_rows_per_event": int(counts.max()),
+        "event_identity_passed": bool(passed),
+    }
 
 if __name__ == "__main__":
     main()

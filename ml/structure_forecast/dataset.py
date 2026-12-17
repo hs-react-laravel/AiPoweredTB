@@ -141,6 +141,8 @@ def prepare_dataset(candles, classifier):
             & (frame["has_swing"] == 1)
         )
 
+        frame = attach_event_identity(frame)
+
         datasets[scale] = frame
 
     return datasets
@@ -190,3 +192,59 @@ def feature_matrix(frame):
     return frame[list(FEATURE_COLUMNS)].to_numpy(
         dtype=np.float64
     )
+
+
+def attach_event_identity(frame):
+    """
+    Attach swing event identifiers to the dataset.
+
+    These columns are labels and evaluation metadata.
+    They must never be used as model input features.
+    """
+
+    frame = frame.copy()
+
+    event = (
+        frame["event"].eq(1)
+        & np.isfinite(frame["pivot_bars"])
+        & np.isfinite(frame["confirm_bars"])
+    )
+
+    frame["event_id"] = -1
+    frame["pivot_index"] = -1
+    frame["confirm_index"] = -1
+
+    decision = frame.loc[
+        event, "bar_index"
+    ].to_numpy(dtype=np.int64)
+
+    pivot_bars = frame.loc[
+        event, "pivot_bars"
+    ].to_numpy(dtype=np.int64)
+
+    confirm_bars = frame.loc[
+        event, "confirm_bars"
+    ].to_numpy(dtype=np.int64)
+
+    pivot_index = decision + pivot_bars
+    confirm_index = decision + confirm_bars
+
+    frame.loc[event, "pivot_index"] = pivot_index
+
+    frame.loc[event, "confirm_index"] = confirm_index
+
+    # Confirmation index identifies an event
+    # within one scale and one dataset.
+    frame.loc[event, "event_id"] = confirm_index
+
+    frame["pivot_is_future"] = (
+        event
+        & frame["pivot_bars"].gt(0)
+    )
+
+    frame["pivot_is_existing"] = (
+        event
+        & frame["pivot_bars"].le(0)
+    )
+
+    return frame
