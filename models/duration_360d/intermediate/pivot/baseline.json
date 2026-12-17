@@ -1,0 +1,219 @@
+{
+  "version": "1.0.0",
+  "target": "pivot",
+  "min_events": 30,
+  "event_balanced": true,
+  "quantiles": [
+    0.1,
+    0.25,
+    0.5,
+    0.75,
+    0.9
+  ],
+  "age_boundaries": [
+    0.5,
+    1.0,
+    1.5,
+    2.0
+  ],
+  "groups": {
+    "global": {
+      "samples": 8758,
+      "unique_events": 677,
+      "quantiles": [
+        1.0,
+        1.0,
+        3.0,
+        9.0,
+        19.0
+      ]
+    },
+    "direction:-1": {
+      "samples": 4484,
+      "unique_events": 341,
+      "quantiles": [
+        1.0,
+        1.0,
+        3.0,
+        10.0,
+        19.0
+      ]
+    },
+    "direction:1": {
+      "samples": 4274,
+      "unique_events": 336,
+      "quantiles": [
+        1.0,
+        1.0,
+        4.0,
+        9.0,
+        18.0
+      ]
+    },
+    "age:0": {
+      "samples": 1377,
+      "unique_events": 380,
+      "quantiles": [
+        1.0,
+        2.0,
+        5.0,
+        15.0,
+        24.0
+      ]
+    },
+    "age:1": {
+      "samples": 2016,
+      "unique_events": 373,
+      "quantiles": [
+        1.0,
+        2.0,
+        6.0,
+        15.0,
+        24.0
+      ]
+    },
+    "age:2": {
+      "samples": 1536,
+      "unique_events": 279,
+      "quantiles": [
+        1.0,
+        2.0,
+        6.0,
+        16.0,
+        27.0
+      ]
+    },
+    "age:3": {
+      "samples": 946,
+      "unique_events": 187,
+      "quantiles": [
+        1.0,
+        2.0,
+        7.0,
+        17.0,
+        31.0
+      ]
+    },
+    "age:4": {
+      "samples": 2883,
+      "unique_events": 171,
+      "quantiles": [
+        1.0,
+        2.0,
+        5.0,
+        13.0,
+        24.0
+      ]
+    },
+    "direction_age:-1:0": {
+      "samples": 652,
+      "unique_events": 191,
+      "quantiles": [
+        1.0,
+        1.0,
+        4.0,
+        17.0,
+        26.0
+      ]
+    },
+    "direction_age:-1:1": {
+      "samples": 988,
+      "unique_events": 175,
+      "quantiles": [
+        1.0,
+        3.0,
+        8.0,
+        17.0,
+        27.0
+      ]
+    },
+    "direction_age:-1:2": {
+      "samples": 824,
+      "unique_events": 148,
+      "quantiles": [
+        1.0,
+        2.0,
+        6.0,
+        16.0,
+        29.0
+      ]
+    },
+    "direction_age:-1:3": {
+      "samples": 489,
+      "unique_events": 99,
+      "quantiles": [
+        1.0,
+        2.0,
+        7.0,
+        18.0,
+        32.0
+      ]
+    },
+    "direction_age:-1:4": {
+      "samples": 1531,
+      "unique_events": 92,
+      "quantiles": [
+        1.0,
+        2.0,
+        5.0,
+        13.0,
+        24.0
+      ]
+    },
+    "direction_age:1:0": {
+      "samples": 725,
+      "unique_events": 189,
+      "quantiles": [
+        1.0,
+        2.0,
+        6.0,
+        13.0,
+        22.0
+      ]
+    },
+    "direction_age:1:1": {
+      "samples": 1028,
+      "unique_events": 198,
+      "quantiles": [
+        1.0,
+        2.0,
+        5.0,
+        13.0,
+        23.0
+      ]
+    },
+    "direction_age:1:2": {
+      "samples": 712,
+      "unique_events": 131,
+      "quantiles": [
+        1.0,
+        2.0,
+        6.0,
+        15.0,
+        25.0
+      ]
+    },
+    "direction_age:1:3": {
+      "samples": 457,
+      "unique_events": 88,
+      "quantiles": [
+        1.0,
+        2.0,
+        7.0,
+        16.0,
+        29.0
+      ]
+    },
+    "direction_age:1:4": {
+      "samples": 1352,
+      "unique_events": 79,
+      "quantiles": [
+        1.0,
+        2.0,
+        5.0,
+        13.0,
+        24.0
+      ]
+    }
+  }
+}

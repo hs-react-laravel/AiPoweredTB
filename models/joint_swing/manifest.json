@@ -1,0 +1,11 @@
+{
+  "mode": "prepare",
+  "scales": [
+    "major"
+  ],
+  "days": 360,
+  "rows": 13824,
+  "datasets": {
+    "major": "models\\joint_swing\\major\\joint_dataset.parquet"
+  }
+}

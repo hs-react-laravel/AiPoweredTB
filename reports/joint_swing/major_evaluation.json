@@ -1,0 +1,48 @@
+{
+  "fusion_classifier_weight": 0.0,
+  "oof_rows": 13824,
+  "individual_models_test": {
+    "classifier_only_log_loss": 0.33754214351843076,
+    "survival_only_log_loss": 0.33990573363757604,
+    "default_fusion_log_loss": 0.3281865401048211
+  },
+  "validation": {
+    "rows": 3303,
+    "labeled_rows": 3303,
+    "joint_type_price_time_success_rate": 0.3281864971238268,
+    "family_accuracy": 0.9279442930669088,
+    "family_log_loss": 0.26531247162729743,
+    "family_brier": 0.06794438177653843,
+    "historical_majority_accuracy": 0.49742658189524674,
+    "historical_majority_label": "LOW",
+    "confidence_brier": 0.22195923261219708
+  },
+  "calibration": {
+    "rows": 5129,
+    "labeled_rows": 5129,
+    "joint_type_price_time_success_rate": 0.38935465002924546,
+    "family_accuracy": 0.9532072528758042,
+    "family_log_loss": 0.21115849772997153,
+    "family_brier": 0.047983091805049546,
+    "historical_majority_accuracy": 0.5923181906804446,
+    "historical_majority_label": "LOW",
+    "confidence_brier": 0.2297346217814791
+  },
+  "test": {
+    "rows": 5184,
+    "labeled_rows": 5063,
+    "joint_type_price_time_success_rate": 0.30140233063401145,
+    "family_accuracy": 0.8931463559154651,
+    "family_log_loss": 0.33990573363757604,
+    "family_brier": 0.09543964437221546,
+    "historical_majority_accuracy": 0.5024688919612877,
+    "historical_majority_label": "LOW",
+    "confidence_brier": 0.21831759142761262
+  },
+  "leakage_checks": {
+    "ok": true,
+    "train_oof_rows": 0,
+    "test_rows": 5184,
+    "oof_rows": 13824
+  }
+}

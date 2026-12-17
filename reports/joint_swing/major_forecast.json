@@ -5,13 +5,37 @@
   "current_price": 47602.8,
   "atr": 159.05421897581527,
   "horizon_bars": 213,
-  "open_time_ms": 1797119100000,
+  "research_mode": true,
+  "timestamps": {
+    "bar_index": 34559,
+    "open_time_ms": 1797119100000,
+    "available_at_ms": 1797120000000,
+    "classifier_open_time_ms": 1797119100000,
+    "timestamps_aligned": true
+  },
+  "confirmed_levels": {
+    "current_price": 47602.8,
+    "atr": 159.05421897581527,
+    "nearest_support": 45620.9,
+    "nearest_resistance": 51104.4,
+    "previous_confirmed_high": 48750.0,
+    "previous_confirmed_low": 46045.3,
+    "last_confirmed_high": 51104.4,
+    "last_confirmed_low": 45620.9
+  },
   "probabilities": {
-    "HIGH": 0.8838490975172069,
+    "HIGH": 0.8702209080824155,
     "LOW": 0.0,
-    "NO_EVENT": 0.11615090248279314
+    "NO_EVENT": 0.12977909191758452
   },
   "structure_probabilities": {
+    "HH": 0.0,
+    "HL": 0.0,
+    "LH": 0.8702209080824155,
+    "LL": 0.0,
+    "NO_EVENT": 0.12977909191758452
+  },
+  "structure_probabilities_pre_reconcile": {
     "HH": 0.10501067031233258,
     "HL": 0.0,
     "LH": 0.7788384272048743,
@@ -19,17 +43,18 @@
     "NO_EVENT": 0.11615090248279314
   },
   "primary_scenario": {
+    "outcome": "HIGH",
     "swing_family": "HIGH",
-    "pivot_status": "unknown",
-    "magnitude_atr": {
-      "q10": 16.265202042731648,
-      "q50": 21.375739702207817,
-      "q90": 29.511587466539577
+    "pivot_status": "forward",
+    "price_delta_atr": {
+      "q10": 4.328305767969075,
+      "q50": 5.546875902921966,
+      "q90": 16.487409804800595
     },
     "target_price": {
-      "q10": 50189.84900739052,
-      "q50": 51002.70158336499,
-      "q90": 52296.742495226914
+      "q10": 48291.23529341284,
+      "q50": 48485.05401449503,
+      "q90": 50225.19208943676
     },
     "pivot_bars": {
       "q10": 1.0,
@@ -40,9 +65,39 @@
       "q10": 4.0,
       "q50": 28.0,
       "q90": 114.0
+    },
+    "pivot_timing": {
+      "future": 0.5745019133861845,
+      "existing": 0.30934718413102236,
+      "none": 0.11615090248279314
     }
   },
-  "alternates": {},
+  "alternates": {
+    "HIGH": {
+      "target_price": {
+        "q10": 48291.23529341284,
+        "q50": 48485.05401449503,
+        "q90": 50225.19208943676
+      },
+      "price_delta_atr": {
+        "q10": 4.328305767969075,
+        "q50": 5.546875902921966,
+        "q90": 16.487409804800595
+      }
+    },
+    "LOW": {
+      "target_price": {
+        "q10": 45276.91820100535,
+        "q50": 46997.19681488983,
+        "q90": 47331.06961522951
+      },
+      "price_delta_atr": {
+        "q10": -14.623200905776123,
+        "q50": -3.8075266975612885,
+        "q90": -1.7084135618672822
+      }
+    }
+  },
   "fusion": {
     "classifier_event_probability": 0.8726278999761865,
     "survival_event_probability": 0.8950702950582272,

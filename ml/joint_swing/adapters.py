@@ -10,8 +10,6 @@ import numpy as np
 import pandas as pd
 
 from ml.joint_swing.config import MAGNITUDE_TARGET, SCALES
-
-MAGNITUDE_SIDES = ("high", "low")
 from ml.joint_swing.contracts import (
     quantile_dict_from_array,
     structure_probabilities,
@@ -23,6 +21,8 @@ from ml.swing_magnitude.model import QuantileModel
 from ml.structure_forecast.dataset import feature_matrix
 
 PROB_COLUMNS = tuple(f"p_{name}" for name in CLASSES)
+MAGNITUDE_SIDES = ("high", "low")
+DURATION_TARGETS = ("pivot", "confirmation", "survival")
 
 
 def classification_from_row(row: pd.Series, scale: str) -> dict[str, Any]:
@@ -47,6 +47,11 @@ def classification_from_row(row: pd.Series, scale: str) -> dict[str, Any]:
         "last_direction": float(row["last_direction"]),
         "last_relation": row.get("last_relation"),
         "open_time_ms": int(row["open_time_ms"]),
+        "available_at_ms": (
+            int(row["available_at_ms"])
+            if "available_at_ms" in row.index and pd.notna(row["available_at_ms"])
+            else None
+        ),
     }
 
 
@@ -141,6 +146,64 @@ def validate_magnitude_for_scales(
             "Run: python -m ml.swing_magnitude.train --scale all"
         )
     raise FileNotFoundError("\n".join(lines))
+
+
+def validate_duration_deployment(
+    duration_root: Path,
+    scales: Iterable[str],
+    *,
+    research: bool,
+) -> dict[str, Any]:
+    """
+    Enforce Week 12 deployment approval unless --research is set.
+    """
+
+    manifest_path = duration_root / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Missing duration manifest: {manifest_path}")
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    report: dict[str, Any] = {
+        "research_mode": research,
+        "duration_root": str(duration_root),
+        "scales": {},
+        "deployment_approved": True,
+    }
+
+    blocked: list[str] = []
+    for scale in scales:
+        scale_info = manifest.get("models", {}).get(scale, {})
+        scale_report: dict[str, Any] = {}
+        for target in DURATION_TARGETS:
+            entry = scale_info.get(target, {})
+            approved = bool(entry.get("deployment_approved", False))
+            selected = entry.get("selected", "missing")
+            scale_report[target] = {
+                "selected": selected,
+                "deployment_approved": approved,
+            }
+            if not research and not approved:
+                blocked.append(f"{scale}/{target} (selected={selected})")
+        report["scales"][scale] = scale_report
+
+    if blocked:
+        report["deployment_approved"] = False
+        lines = [
+            "Duration models are not approved for deployment.",
+            "Blocked:",
+            *[f"  - {item}" for item in blocked],
+            "Re-run with --research to allow baseline/abstain inference, "
+            "or promote Week 12 models in swing_duration.train "
+            "(omit --development, pass acceptance gates).",
+        ]
+        raise PermissionError("\n".join(lines))
+
+    if research:
+        report["note"] = (
+            "Research mode: unapproved duration models and baselines allowed."
+        )
+
+    return report
 
 
 def load_magnitude_model(path: Path) -> QuantileModel:
@@ -365,7 +428,7 @@ def inspect_dependency_paths(
     report["magnitude"]["complete"] = trained == sorted(SCALES)
     for scale in SCALES:
         report["magnitude"]["scales"][scale] = {
-            "leg_magnitude_atr": {
+            MAGNITUDE_TARGET: {
                 side: magnitude_model_ready(magnitude, scale, side)
                 for side in MAGNITUDE_SIDES
             }

@@ -17,11 +17,13 @@ from ml.joint_swing.adapters import (
     magnitude_model_path,
     predict_magnitude_quantiles,
 )
+from ml.joint_swing.artifacts import load_scale_artifacts
 from ml.joint_swing.config import (
     MAGNITUDE_TARGET,
     MODEL_VERSION,
     SCALES,
 )
+from ml.joint_swing.dependency import adjust_duration_quantiles
 from ml.joint_swing.consistency import validate_joint_forecast
 from ml.joint_swing.contracts import subset_quantiles
 from ml.joint_swing.fusion import (
@@ -29,9 +31,21 @@ from ml.joint_swing.fusion import (
     redistribute_structure_probabilities,
 )
 from ml.joint_swing.progress import log as default_log
+from ml.joint_swing.inference import (
+    align_decision_rows,
+    infer_pivot_status_causal,
+    timestamp_metadata,
+)
 from ml.joint_swing.scenarios import (
-    magnitude_to_target_price,
-    select_primary_swing_family,
+    signed_price_delta_to_target_price,
+)
+from ml.joint_swing.structure_intelligence import (
+    confirmed_structural_levels,
+    enrich_confirmed_levels,
+    family_probabilities_from_structure,
+    pivot_timing_probabilities,
+    reconcile_structure_probabilities,
+    select_primary_outcome,
 )
 from ml.swing_classifier.predict import SwingClassifier
 from ml.swing_duration.dataset import prepare_duration_dataset
@@ -55,15 +69,18 @@ class JointSwingPredictor:
         duration_root: Path,
         *,
         classifier_fusion_weight: float = 0.5,
+        joint_model: Path | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> None:
         self.classifier = classifier
         self.magnitude_root = Path(magnitude_root)
         self.duration_root = Path(duration_root)
+        self.joint_model = Path(joint_model) if joint_model else None
         self.classifier_fusion_weight = float(classifier_fusion_weight)
         self.on_progress = on_progress
         self._duration_bundles: dict[str, DurationTargetBundle] = {}
         self._magnitude_models: dict[tuple[str, str], Any] = {}
+        self._joint_artifacts: dict[str, dict[str, Any]] = {}
 
     @classmethod
     def load(
@@ -73,6 +90,7 @@ class JointSwingPredictor:
         magnitude: str | Path,
         duration: str | Path,
         classifier_fusion_weight: float = 0.5,
+        joint_model: Path | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> JointSwingPredictor:
         emit = on_progress or default_log
@@ -84,12 +102,28 @@ class JointSwingPredictor:
             Path(magnitude),
             Path(duration),
             classifier_fusion_weight=classifier_fusion_weight,
+            joint_model=joint_model,
             on_progress=on_progress,
         )
 
     def _emit(self, message: str) -> None:
         if self.on_progress:
             self.on_progress(message)
+
+    def _scale_joint_artifacts(self, scale: str) -> dict[str, Any]:
+        if scale not in self._joint_artifacts:
+            if self.joint_model is not None and self.joint_model.is_dir():
+                self._joint_artifacts[scale] = load_scale_artifacts(
+                    self.joint_model,
+                    scale,
+                )
+            else:
+                self._joint_artifacts[scale] = {
+                    "classifier_weight": self.classifier_fusion_weight,
+                    "dependency": {"supported": False},
+                    "confidence": None,
+                }
+        return self._joint_artifacts[scale]
 
     def _duration_bundle(self, scale: str) -> DurationTargetBundle:
         if scale not in self._duration_bundles:
@@ -150,41 +184,37 @@ class JointSwingPredictor:
 
     def _forecast_scale(
         self,
+        candles: pd.DataFrame,
         context: InferenceContext,
         scale: str,
         *,
         symbol: str,
         timeframe: str,
+        research_mode: bool = False,
     ) -> dict[str, Any]:
         if scale not in SCALES:
             raise ValueError(f"Unknown scale: {scale}")
 
-        scale_predictions = context.classifier_frame.loc[
-            context.classifier_frame["scale"] == scale
-        ]
-        if scale_predictions.empty:
-            raise ValueError(f"No classifier predictions for scale {scale}")
-
-        classifier_row = scale_predictions.iloc[-1]
-        classification = classification_from_row(classifier_row, scale)
-        raw_probs = classification["raw_class_probabilities"]
-
         structure_frame = context.structure_datasets[scale]
-        ready_rows = structure_frame.loc[structure_frame["ready"].astype(bool)]
-        if ready_rows.empty:
-            raise ValueError(f"No ready structure rows for scale {scale}")
-        decision_row = ready_rows.iloc[-1]
-        decision_frame = ready_rows.iloc[[-1]].copy()
-
         duration_frame = context.duration_frames[scale]
-        duration_ready = duration_frame.loc[
-            duration_frame["duration_features_ready"].astype(bool)
-        ]
-        if duration_ready.empty:
-            raise ValueError(
-                f"No duration-ready rows for scale {scale}"
-            )
-        duration_row_frame = duration_ready.iloc[[-1]].copy()
+        aligned = align_decision_rows(
+            candles=candles,
+            classifier_frame=context.classifier_frame,
+            structure_frame=structure_frame,
+            duration_frame=duration_frame,
+            scale=scale,
+        )
+
+        classification = classification_from_row(aligned.classifier_row, scale)
+        raw_probs = classification["raw_class_probabilities"]
+        decision_row = aligned.structure_row
+        decision_frame = aligned.structure_row.to_frame().T.copy()
+        duration_row_frame = aligned.duration_row.to_frame().T.copy()
+
+        joint_artifacts = self._scale_joint_artifacts(scale)
+        fusion_weight = float(
+            joint_artifacts.get("classifier_weight", self.classifier_fusion_weight)
+        )
 
         bundle = self._duration_bundle(scale)
         pivot_bars = bundle.pivot_predict(duration_row_frame)
@@ -198,7 +228,7 @@ class JointSwingPredictor:
         fused_event = fuse_event_probability(
             classifier_event,
             survival_event,
-            classifier_weight=self.classifier_fusion_weight,
+            classifier_weight=fusion_weight,
         )
         fused_probs = redistribute_structure_probabilities(
             p_hh=raw_probs["HH"],
@@ -208,34 +238,109 @@ class JointSwingPredictor:
             p_no_event=raw_probs["no_swing"],
             fused_event=fused_event,
         )
-        probabilities = {
-            "HIGH": fused_probs["HH"] + fused_probs["LH"],
-            "LOW": fused_probs["HL"] + fused_probs["LL"],
-            "NO_EVENT": fused_probs["NO_EVENT"],
-        }
-
-        primary_family = select_primary_swing_family(probabilities)
-        side = "high" if primary_family == "HIGH" else "low"
-        magnitude_model = self._magnitude_model(scale, side)
-        magnitude_atr = predict_magnitude_quantiles(
-            magnitude_model,
-            decision_frame,
-        )
 
         current_price = float(decision_row["decision_close"])
         atr = float(decision_row["decision_atr"])
-        target_price = magnitude_to_target_price(
+
+        high_delta = predict_magnitude_quantiles(
+            self._magnitude_model(scale, "high"),
+            decision_frame,
+        )
+        low_delta = predict_magnitude_quantiles(
+            self._magnitude_model(scale, "low"),
+            decision_frame,
+        )
+        dependency = joint_artifacts.get("dependency", {"supported": False})
+        if dependency.get("supported"):
+            magnitude_for_pivot = max(
+                high_delta.get("q50", 0.0),
+                abs(low_delta.get("q50", 0.0)),
+            )
+            pivot_bars = adjust_duration_quantiles(
+                pivot_bars,
+                magnitude_atr=float(magnitude_for_pivot),
+                dependency=dependency,
+            )
+        target_price_high = signed_price_delta_to_target_price(
             current_price=current_price,
             atr=atr,
-            magnitude_atr=magnitude_atr,
-            swing_family=primary_family,
+            price_delta_atr=high_delta,
+        )
+        target_price_low = signed_price_delta_to_target_price(
+            current_price=current_price,
+            atr=atr,
+            price_delta_atr=low_delta,
         )
 
-        pivot_status = "future"
-        if bool(decision_row.get("pivot_is_existing", False)):
-            pivot_status = "existing"
-        elif not bool(decision_row.get("pivot_is_future", True)):
-            pivot_status = "unknown"
+        levels = confirmed_structural_levels(
+            decision_row,
+            current_price=current_price,
+            atr=atr,
+        )
+        levels = enrich_confirmed_levels(
+            levels,
+            candles,
+            self.classifier,
+            scale,
+            aligned.bar_index,
+        )
+
+        structure_probs = reconcile_structure_probabilities(
+            fused_probs,
+            target_price_high=target_price_high,
+            target_price_low=target_price_low,
+            levels=levels,
+        )
+        probabilities = family_probabilities_from_structure(structure_probs)
+
+        primary_outcome = select_primary_outcome(probabilities)
+        pivot_timing = pivot_timing_probabilities(
+            decision_row,
+            primary_outcome=primary_outcome,
+            event_probability=fused_event,
+        )
+        pivot_status = infer_pivot_status_causal(decision_row)
+
+        if primary_outcome == "HIGH":
+            primary_scenario = {
+                "outcome": "HIGH",
+                "swing_family": "HIGH",
+                "pivot_status": pivot_status,
+                "price_delta_atr": subset_quantiles(high_delta),
+                "target_price": subset_quantiles(target_price_high),
+                "pivot_bars": subset_quantiles(pivot_bars),
+                "confirmation_bars": subset_quantiles(confirmation_bars),
+                "pivot_timing": pivot_timing,
+            }
+        elif primary_outcome == "LOW":
+            primary_scenario = {
+                "outcome": "LOW",
+                "swing_family": "LOW",
+                "pivot_status": pivot_status,
+                "price_delta_atr": subset_quantiles(low_delta),
+                "target_price": subset_quantiles(target_price_low),
+                "pivot_bars": subset_quantiles(pivot_bars),
+                "confirmation_bars": subset_quantiles(confirmation_bars),
+                "pivot_timing": pivot_timing,
+            }
+        else:
+            primary_scenario = {
+                "outcome": "NO_EVENT",
+                "swing_family": None,
+                "pivot_status": pivot_status,
+                "pivot_timing": pivot_timing,
+            }
+
+        alternates = {
+            "HIGH": {
+                "target_price": subset_quantiles(target_price_high),
+                "price_delta_atr": subset_quantiles(high_delta),
+            },
+            "LOW": {
+                "target_price": subset_quantiles(target_price_low),
+                "price_delta_atr": subset_quantiles(low_delta),
+            },
+        }
 
         forecast = {
             "symbol": symbol,
@@ -244,29 +349,46 @@ class JointSwingPredictor:
             "current_price": current_price,
             "atr": atr,
             "horizon_bars": SCALES[scale],
-            "open_time_ms": int(classifier_row["open_time_ms"]),
+            "research_mode": research_mode,
+            "timestamps": timestamp_metadata(aligned),
+            "confirmed_levels": levels,
             "probabilities": probabilities,
-            "structure_probabilities": fused_probs,
-            "primary_scenario": {
-                "swing_family": primary_family,
-                "pivot_status": pivot_status,
-                "magnitude_atr": subset_quantiles(magnitude_atr),
-                "target_price": subset_quantiles(target_price),
-                "pivot_bars": subset_quantiles(pivot_bars),
-                "confirmation_bars": subset_quantiles(confirmation_bars),
-            },
-            "alternates": {},
+            "structure_probabilities": structure_probs,
+            "structure_probabilities_pre_reconcile": fused_probs,
+            "primary_scenario": primary_scenario,
+            "alternates": alternates,
             "fusion": {
                 "classifier_event_probability": classifier_event,
                 "survival_event_probability": survival_event,
-                "classifier_weight": self.classifier_fusion_weight,
+                "classifier_weight": fusion_weight,
                 "fused_event_probability": fused_event,
             },
             "duration_manifest": bundle.manifest_entries,
             "structural_consistency": False,
             "joint_confidence": None,
             "model_version": MODEL_VERSION,
+            "magnitude_duration_dependency": dependency,
         }
+
+        confidence_model = joint_artifacts.get("confidence")
+        if confidence_model is not None:
+            confidence_row = pd.Series(
+                {
+                    **{f"p_{key}": raw_probs[key] for key in raw_probs},
+                    "classifier_event_probability": classifier_event,
+                    "survival_event_probability": survival_event,
+                    "pred_delta_q10_high": high_delta["q10"],
+                    "pred_delta_q90_high": high_delta["q90"],
+                    "pred_delta_q10_low": low_delta["q10"],
+                    "pred_delta_q90_low": low_delta["q90"],
+                    "pred_pivot_q10": pivot_bars["q10"],
+                    "pred_pivot_q90": pivot_bars["q90"],
+                }
+            )
+            forecast["joint_confidence"] = confidence_model.predict_row(
+                confidence_row,
+                fusion_weight,
+            )
 
         consistent, violations = validate_joint_forecast(forecast)
         forecast["structural_consistency"] = consistent
@@ -283,15 +405,18 @@ class JointSwingPredictor:
         context: InferenceContext | None = None,
         symbol: str = "BTCUSDT",
         timeframe: str = "15m",
+        research_mode: bool = False,
     ) -> dict[str, Any]:
         if context is None:
             self._emit(f"Building shared inference context for {scale} ...")
             context = self.build_inference_context(candles)
         return self._forecast_scale(
+            candles,
             context,
             scale,
             symbol=symbol,
             timeframe=timeframe,
+            research_mode=research_mode,
         )
 
     def predict_scales(
@@ -301,6 +426,7 @@ class JointSwingPredictor:
         *,
         symbol: str = "BTCUSDT",
         timeframe: str = "15m",
+        research_mode: bool = False,
     ) -> dict[str, dict[str, Any]]:
         scale_list = list(scales)
         if not scale_list:
@@ -318,10 +444,12 @@ class JointSwingPredictor:
                 f"Joint fusion [{index}/{len(scale_list)}]: {scale} ..."
             )
             results[scale] = self._forecast_scale(
+                candles,
                 context,
                 scale,
                 symbol=symbol,
                 timeframe=timeframe,
+                research_mode=research_mode,
             )
             self._emit(f"Joint fusion [{index}/{len(scale_list)}]: {scale} done")
 

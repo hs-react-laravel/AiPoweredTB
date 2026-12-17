@@ -1,0 +1,1577 @@
+{
+  "reports": {
+    "baseline": {
+      "scale": "major",
+      "target": "survival",
+      "candidate": "baseline",
+      "horizon": 213,
+      "evaluation_id": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a",
+      "primary_metric": "integrated_brier",
+      "support": {
+        "observations": 3243,
+        "unique_events": 37
+      },
+      "integrity": {
+        "no_leakage": false,
+        "temporal_split_valid": true,
+        "common_evaluation_sample": true,
+        "frozen_predictions": true,
+        "selection_partition": true,
+        "invalid_predictions": 0
+      },
+      "metrics": {
+        "ece": 0.08266333947571677,
+        "monotonicity_violations": 0,
+        "probability_violations": 0,
+        "min_censoring_survival": 1.0,
+        "required_horizons_supported": true,
+        "primary_loss": 0.14066665466488665
+      }
+    },
+    "raw_ml": {
+      "scale": "major",
+      "target": "survival",
+      "candidate": "raw_ml",
+      "horizon": 213,
+      "evaluation_id": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a",
+      "primary_metric": "integrated_brier",
+      "support": {
+        "observations": 3243,
+        "unique_events": 37
+      },
+      "integrity": {
+        "no_leakage": false,
+        "temporal_split_valid": true,
+        "common_evaluation_sample": true,
+        "frozen_predictions": true,
+        "selection_partition": true,
+        "invalid_predictions": 0
+      },
+      "metrics": {
+        "ece": 0.05131735773195607,
+        "monotonicity_violations": 0,
+        "probability_violations": 0,
+        "min_censoring_survival": 1.0,
+        "required_horizons_supported": true,
+        "primary_loss": 0.1349448221762315,
+        "baseline_loss": 0.14066665466488665
+      },
+      "bootstrap": {
+        "horizon": 213,
+        "results": {
+          "213": {
+            "block_length": 213,
+            "supported": false,
+            "positive_lower_bound": false,
+            "reason": "Insufficient block support: 15 available, 20 required"
+          },
+          "426": {
+            "block_length": 426,
+            "supported": false,
+            "positive_lower_bound": false,
+            "reason": "Insufficient block support: 7 available, 20 required"
+          },
+          "852": {
+            "block_length": 852,
+            "supported": false,
+            "positive_lower_bound": false,
+            "reason": "Insufficient block support: 3 available, 20 required"
+          }
+        },
+        "sensitivity_complete": false,
+        "robust_positive_skill": false
+      }
+    },
+    "calibrated_ml": {
+      "scale": "major",
+      "target": "survival",
+      "candidate": "calibrated_ml",
+      "horizon": 213,
+      "evaluation_id": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a",
+      "primary_metric": "integrated_brier",
+      "support": {
+        "observations": 3243,
+        "unique_events": 37
+      },
+      "integrity": {
+        "no_leakage": false,
+        "temporal_split_valid": true,
+        "common_evaluation_sample": true,
+        "frozen_predictions": true,
+        "selection_partition": true,
+        "invalid_predictions": 0
+      },
+      "metrics": {
+        "ece": 0.22633466008335884,
+        "monotonicity_violations": 0,
+        "probability_violations": 0,
+        "min_censoring_survival": 1.0,
+        "required_horizons_supported": true,
+        "primary_loss": 0.2093290669808866,
+        "baseline_loss": 0.14066665466488665
+      },
+      "bootstrap": {
+        "horizon": 213,
+        "results": {
+          "213": {
+            "block_length": 213,
+            "supported": false,
+            "positive_lower_bound": false,
+            "reason": "Insufficient block support: 15 available, 20 required"
+          },
+          "426": {
+            "block_length": 426,
+            "supported": false,
+            "positive_lower_bound": false,
+            "reason": "Insufficient block support: 7 available, 20 required"
+          },
+          "852": {
+            "block_length": 852,
+            "supported": false,
+            "positive_lower_bound": false,
+            "reason": "Insufficient block support: 3 available, 20 required"
+          }
+        },
+        "sensitivity_complete": false,
+        "robust_positive_skill": false
+      },
+      "calibration": {
+        "separate_fit_partition": true,
+        "common_raw_sample": true,
+        "raw_loss": 0.1349448221762315,
+        "bootstrap": {
+          "horizon": 213,
+          "results": {
+            "213": {
+              "block_length": 213,
+              "supported": false,
+              "positive_lower_bound": false,
+              "reason": "Insufficient block support: 15 available, 20 required"
+            },
+            "426": {
+              "block_length": 426,
+              "supported": false,
+              "positive_lower_bound": false,
+              "reason": "Insufficient block support: 7 available, 20 required"
+            },
+            "852": {
+              "block_length": 852,
+              "supported": false,
+              "positive_lower_bound": false,
+              "reason": "Insufficient block support: 3 available, 20 required"
+            }
+          },
+          "sensitivity_complete": false,
+          "robust_positive_skill": false
+        }
+      }
+    }
+  },
+  "decision": {
+    "version": "1.0.0",
+    "scale": "major",
+    "target": "survival",
+    "horizon": 213,
+    "selected": "abstain",
+    "prediction_enabled": false,
+    "policy": {
+      "min_observations": 500,
+      "min_unique_events": 100,
+      "min_blocks": 20,
+      "min_resamples": 2000,
+      "min_valid_fraction": 0.95,
+      "confidence": 0.95,
+      "min_primary_skill": 0.02,
+      "min_skill_lower_bound": 0.0,
+      "min_median_mae_skill": 0.0,
+      "max_quantile_calibration_error": 0.05,
+      "min_coverage_50": 0.45,
+      "min_coverage_80": 0.75,
+      "max_width_ratio_80": 0.8,
+      "max_ece": 0.05,
+      "min_censoring_survival": 0.1,
+      "min_calibration_skill": 0.0,
+      "require_robust_sensitivity": true,
+      "block_multipliers": [
+        1.0,
+        2.0,
+        4.0
+      ]
+    },
+    "candidates": {
+      "calibrated_ml": {
+        "accepted": false,
+        "total_gates": 95,
+        "passed_gates": 26,
+        "failed_gates": [
+          "support.unique_events",
+          "integrity.no_leakage",
+          "metrics.ece",
+          "bootstrap.results.213.supported",
+          "bootstrap.results.213.available_nonoverlapping_blocks",
+          "bootstrap.results.213.resamples",
+          "bootstrap.results.213.valid_fraction",
+          "bootstrap.results.213.point_estimate",
+          "bootstrap.results.213.lower",
+          "bootstrap.results.213.confidence",
+          "bootstrap.results.213.interval_valid",
+          "bootstrap.results.213.skill_valid",
+          "bootstrap.results.213.metric",
+          "bootstrap.results.426.supported",
+          "bootstrap.results.426.available_nonoverlapping_blocks",
+          "bootstrap.results.426.resamples",
+          "bootstrap.results.426.valid_fraction",
+          "bootstrap.results.426.point_estimate",
+          "bootstrap.results.426.lower",
+          "bootstrap.results.426.confidence",
+          "bootstrap.results.426.interval_valid",
+          "bootstrap.results.426.skill_valid",
+          "bootstrap.results.426.metric",
+          "bootstrap.results.852.supported",
+          "bootstrap.results.852.available_nonoverlapping_blocks",
+          "bootstrap.results.852.resamples",
+          "bootstrap.results.852.valid_fraction",
+          "bootstrap.results.852.point_estimate",
+          "bootstrap.results.852.lower",
+          "bootstrap.results.852.confidence",
+          "bootstrap.results.852.interval_valid",
+          "bootstrap.results.852.skill_valid",
+          "bootstrap.results.852.metric",
+          "bootstrap.consistent_point_estimate",
+          "bootstrap.loss_consistency",
+          "calibration.bootstrap.results.213.supported",
+          "calibration.bootstrap.results.213.available_nonoverlapping_blocks",
+          "calibration.bootstrap.results.213.resamples",
+          "calibration.bootstrap.results.213.valid_fraction",
+          "calibration.bootstrap.results.213.point_estimate",
+          "calibration.bootstrap.results.213.lower",
+          "calibration.bootstrap.results.213.confidence",
+          "calibration.bootstrap.results.213.interval_valid",
+          "calibration.bootstrap.results.213.skill_valid",
+          "calibration.bootstrap.results.213.metric",
+          "calibration.bootstrap.results.426.supported",
+          "calibration.bootstrap.results.426.available_nonoverlapping_blocks",
+          "calibration.bootstrap.results.426.resamples",
+          "calibration.bootstrap.results.426.valid_fraction",
+          "calibration.bootstrap.results.426.point_estimate",
+          "calibration.bootstrap.results.426.lower",
+          "calibration.bootstrap.results.426.confidence",
+          "calibration.bootstrap.results.426.interval_valid",
+          "calibration.bootstrap.results.426.skill_valid",
+          "calibration.bootstrap.results.426.metric",
+          "calibration.bootstrap.results.852.supported",
+          "calibration.bootstrap.results.852.available_nonoverlapping_blocks",
+          "calibration.bootstrap.results.852.resamples",
+          "calibration.bootstrap.results.852.valid_fraction",
+          "calibration.bootstrap.results.852.point_estimate",
+          "calibration.bootstrap.results.852.lower",
+          "calibration.bootstrap.results.852.confidence",
+          "calibration.bootstrap.results.852.interval_valid",
+          "calibration.bootstrap.results.852.skill_valid",
+          "calibration.bootstrap.results.852.metric",
+          "calibration.bootstrap.consistent_point_estimate",
+          "calibration.bootstrap.loss_consistency",
+          "invalid_baseline_reference",
+          "invalid_raw_reference"
+        ],
+        "gates": [
+          {
+            "name": "identity.scale",
+            "passed": true,
+            "actual": "major",
+            "requirement": "major",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.target",
+            "passed": true,
+            "actual": "survival",
+            "requirement": "survival",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.candidate",
+            "passed": true,
+            "actual": "calibrated_ml",
+            "requirement": "calibrated_ml",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.horizon",
+            "passed": true,
+            "actual": 213.0,
+            "requirement": "213",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.evaluation_id",
+            "passed": true,
+            "actual": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a",
+            "requirement": "nonempty evaluation ID",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.primary_metric",
+            "passed": true,
+            "actual": "integrated_brier",
+            "requirement": "integrated_brier",
+            "reason": "passed"
+          },
+          {
+            "name": "support.observations",
+            "passed": true,
+            "actual": 3243.0,
+            "requirement": "integer >= 500",
+            "reason": "passed"
+          },
+          {
+            "name": "support.unique_events",
+            "passed": false,
+            "actual": 37.0,
+            "requirement": "integer >= 100",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "support.consistent_counts",
+            "passed": true,
+            "actual": 37.0,
+            "requirement": "unique events <= observations",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.no_leakage",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "integrity.temporal_split_valid",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.common_evaluation_sample",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.frozen_predictions",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.selection_partition",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.invalid_predictions",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.primary_loss",
+            "passed": true,
+            "actual": 0.2093290669808866,
+            "requirement": "finite nonnegative loss",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.ece",
+            "passed": false,
+            "actual": 0.22633466008335884,
+            "requirement": "between 0 and 0.05",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "metrics.monotonicity_violations",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.probability_violations",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.min_censoring_survival",
+            "passed": true,
+            "actual": 1.0,
+            "requirement": "between 0.1 and 1",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.required_horizons_supported",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.213.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.02",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.block_length",
+            "passed": true,
+            "actual": 213.0,
+            "requirement": "213",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.213.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.02",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.block_length",
+            "passed": true,
+            "actual": 426.0,
+            "requirement": "426",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.426.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.02",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.block_length",
+            "passed": true,
+            "actual": 852.0,
+            "requirement": "852",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.852.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.consistent_point_estimate",
+            "passed": false,
+            "actual": [
+              null,
+              null,
+              null
+            ],
+            "requirement": "identical original skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.loss_consistency",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill calculated from losses: None",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.separate_fit_partition",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "calibration.common_raw_sample",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.block_length",
+            "passed": true,
+            "actual": 213.0,
+            "requirement": "213",
+            "reason": "passed"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.213.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.block_length",
+            "passed": true,
+            "actual": 426.0,
+            "requirement": "426",
+            "reason": "passed"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.426.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.block_length",
+            "passed": true,
+            "actual": 852.0,
+            "requirement": "852",
+            "reason": "passed"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.results.852.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.consistent_point_estimate",
+            "passed": false,
+            "actual": [
+              null,
+              null,
+              null
+            ],
+            "requirement": "identical original skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "calibration.bootstrap.loss_consistency",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill calculated from losses: None",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "invalid_baseline_reference",
+            "passed": false,
+            "actual": null,
+            "requirement": "valid matching reference",
+            "reason": "invalid_baseline_reference"
+          },
+          {
+            "name": "invalid_raw_reference",
+            "passed": false,
+            "actual": null,
+            "requirement": "valid matching reference",
+            "reason": "invalid_raw_reference"
+          }
+        ],
+        "scale": "major",
+        "target": "survival",
+        "horizon": 213,
+        "candidate": "calibrated_ml",
+        "evaluation_id": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a"
+      },
+      "raw_ml": {
+        "accepted": false,
+        "total_gates": 57,
+        "passed_gates": 21,
+        "failed_gates": [
+          "support.unique_events",
+          "integrity.no_leakage",
+          "metrics.ece",
+          "bootstrap.results.213.supported",
+          "bootstrap.results.213.available_nonoverlapping_blocks",
+          "bootstrap.results.213.resamples",
+          "bootstrap.results.213.valid_fraction",
+          "bootstrap.results.213.point_estimate",
+          "bootstrap.results.213.lower",
+          "bootstrap.results.213.confidence",
+          "bootstrap.results.213.interval_valid",
+          "bootstrap.results.213.skill_valid",
+          "bootstrap.results.213.metric",
+          "bootstrap.results.426.supported",
+          "bootstrap.results.426.available_nonoverlapping_blocks",
+          "bootstrap.results.426.resamples",
+          "bootstrap.results.426.valid_fraction",
+          "bootstrap.results.426.point_estimate",
+          "bootstrap.results.426.lower",
+          "bootstrap.results.426.confidence",
+          "bootstrap.results.426.interval_valid",
+          "bootstrap.results.426.skill_valid",
+          "bootstrap.results.426.metric",
+          "bootstrap.results.852.supported",
+          "bootstrap.results.852.available_nonoverlapping_blocks",
+          "bootstrap.results.852.resamples",
+          "bootstrap.results.852.valid_fraction",
+          "bootstrap.results.852.point_estimate",
+          "bootstrap.results.852.lower",
+          "bootstrap.results.852.confidence",
+          "bootstrap.results.852.interval_valid",
+          "bootstrap.results.852.skill_valid",
+          "bootstrap.results.852.metric",
+          "bootstrap.consistent_point_estimate",
+          "bootstrap.loss_consistency",
+          "invalid_baseline_reference"
+        ],
+        "gates": [
+          {
+            "name": "identity.scale",
+            "passed": true,
+            "actual": "major",
+            "requirement": "major",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.target",
+            "passed": true,
+            "actual": "survival",
+            "requirement": "survival",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.candidate",
+            "passed": true,
+            "actual": "raw_ml",
+            "requirement": "raw_ml",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.horizon",
+            "passed": true,
+            "actual": 213.0,
+            "requirement": "213",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.evaluation_id",
+            "passed": true,
+            "actual": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a",
+            "requirement": "nonempty evaluation ID",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.primary_metric",
+            "passed": true,
+            "actual": "integrated_brier",
+            "requirement": "integrated_brier",
+            "reason": "passed"
+          },
+          {
+            "name": "support.observations",
+            "passed": true,
+            "actual": 3243.0,
+            "requirement": "integer >= 500",
+            "reason": "passed"
+          },
+          {
+            "name": "support.unique_events",
+            "passed": false,
+            "actual": 37.0,
+            "requirement": "integer >= 100",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "support.consistent_counts",
+            "passed": true,
+            "actual": 37.0,
+            "requirement": "unique events <= observations",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.no_leakage",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "integrity.temporal_split_valid",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.common_evaluation_sample",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.frozen_predictions",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.selection_partition",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.invalid_predictions",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.primary_loss",
+            "passed": true,
+            "actual": 0.1349448221762315,
+            "requirement": "finite nonnegative loss",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.ece",
+            "passed": false,
+            "actual": 0.05131735773195607,
+            "requirement": "between 0 and 0.05",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "metrics.monotonicity_violations",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.probability_violations",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.min_censoring_survival",
+            "passed": true,
+            "actual": 1.0,
+            "requirement": "between 0.1 and 1",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.required_horizons_supported",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.213.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.02",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.block_length",
+            "passed": true,
+            "actual": 213.0,
+            "requirement": "213",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.213.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.213.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.02",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.block_length",
+            "passed": true,
+            "actual": 426.0,
+            "requirement": "426",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.426.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.426.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.supported",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.available_nonoverlapping_blocks",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 20",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.resamples",
+            "passed": false,
+            "actual": null,
+            "requirement": "integer >= 2000",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.valid_fraction",
+            "passed": false,
+            "actual": null,
+            "requirement": "between 0.95 and 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.point_estimate",
+            "passed": false,
+            "actual": null,
+            "requirement": ">= 0.02",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.lower",
+            "passed": false,
+            "actual": null,
+            "requirement": "> 0.0",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.confidence",
+            "passed": false,
+            "actual": null,
+            "requirement": "0.95",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.block_length",
+            "passed": true,
+            "actual": 852.0,
+            "requirement": "852",
+            "reason": "passed"
+          },
+          {
+            "name": "bootstrap.results.852.interval_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "finite lower <= upper <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.skill_valid",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill <= 1",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.results.852.metric",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.consistent_point_estimate",
+            "passed": false,
+            "actual": [
+              null,
+              null,
+              null
+            ],
+            "requirement": "identical original skill",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "bootstrap.loss_consistency",
+            "passed": false,
+            "actual": null,
+            "requirement": "skill calculated from losses: None",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "invalid_baseline_reference",
+            "passed": false,
+            "actual": null,
+            "requirement": "valid matching reference",
+            "reason": "invalid_baseline_reference"
+          }
+        ],
+        "scale": "major",
+        "target": "survival",
+        "horizon": 213,
+        "candidate": "raw_ml",
+        "evaluation_id": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a"
+      },
+      "baseline": {
+        "accepted": false,
+        "total_gates": 21,
+        "passed_gates": 18,
+        "failed_gates": [
+          "support.unique_events",
+          "integrity.no_leakage",
+          "metrics.ece"
+        ],
+        "gates": [
+          {
+            "name": "identity.scale",
+            "passed": true,
+            "actual": "major",
+            "requirement": "major",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.target",
+            "passed": true,
+            "actual": "survival",
+            "requirement": "survival",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.candidate",
+            "passed": true,
+            "actual": "baseline",
+            "requirement": "baseline",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.horizon",
+            "passed": true,
+            "actual": 213.0,
+            "requirement": "213",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.evaluation_id",
+            "passed": true,
+            "actual": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a",
+            "requirement": "nonempty evaluation ID",
+            "reason": "passed"
+          },
+          {
+            "name": "identity.primary_metric",
+            "passed": true,
+            "actual": "integrated_brier",
+            "requirement": "integrated_brier",
+            "reason": "passed"
+          },
+          {
+            "name": "support.observations",
+            "passed": true,
+            "actual": 3243.0,
+            "requirement": "integer >= 500",
+            "reason": "passed"
+          },
+          {
+            "name": "support.unique_events",
+            "passed": false,
+            "actual": 37.0,
+            "requirement": "integer >= 100",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "support.consistent_counts",
+            "passed": true,
+            "actual": 37.0,
+            "requirement": "unique events <= observations",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.no_leakage",
+            "passed": false,
+            "actual": false,
+            "requirement": "True",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "integrity.temporal_split_valid",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.common_evaluation_sample",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.frozen_predictions",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.selection_partition",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          },
+          {
+            "name": "integrity.invalid_predictions",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.primary_loss",
+            "passed": true,
+            "actual": 0.14066665466488665,
+            "requirement": "finite nonnegative loss",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.ece",
+            "passed": false,
+            "actual": 0.08266333947571677,
+            "requirement": "between 0 and 0.05",
+            "reason": "missing or failed requirement"
+          },
+          {
+            "name": "metrics.monotonicity_violations",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.probability_violations",
+            "passed": true,
+            "actual": 0.0,
+            "requirement": "0",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.min_censoring_survival",
+            "passed": true,
+            "actual": 1.0,
+            "requirement": "between 0.1 and 1",
+            "reason": "passed"
+          },
+          {
+            "name": "metrics.required_horizons_supported",
+            "passed": true,
+            "actual": true,
+            "requirement": "True",
+            "reason": "passed"
+          }
+        ],
+        "scale": "major",
+        "target": "survival",
+        "horizon": 213,
+        "candidate": "baseline",
+        "evaluation_id": "150d3681f725735896a3ef74ff9b37e1b2e6a69f129ee3262ae2282924d3493a"
+      }
+    }
+  }
+}

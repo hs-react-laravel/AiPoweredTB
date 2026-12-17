@@ -58,9 +58,15 @@ def validate_joint_forecast(forecast: Mapping) -> tuple[bool, list[str]]:
         violations.append("structure_probabilities do not sum to 1")
 
     scenario = forecast.get("primary_scenario", {})
-    magnitude = scenario.get("magnitude_atr")
-    if magnitude and not quantiles_ordered(magnitude):
-        violations.append("magnitude quantiles are not ordered")
+    outcome = scenario.get("outcome") or scenario.get("swing_family")
+    if outcome == "NO_EVENT":
+        return len(violations) == 0, violations
+
+    price_delta = scenario.get("price_delta_atr") or scenario.get(
+        "magnitude_atr"
+    )
+    if price_delta and not quantiles_ordered(price_delta):
+        violations.append("price_delta quantiles are not ordered")
 
     target_price = scenario.get("target_price")
     if target_price and not quantiles_ordered(target_price):

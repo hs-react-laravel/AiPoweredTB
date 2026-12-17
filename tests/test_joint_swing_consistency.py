@@ -46,7 +46,7 @@ def test_validate_joint_forecast_ok():
             "NO_EVENT": 0.2,
         },
         "primary_scenario": {
-            "magnitude_atr": {
+            "price_delta_atr": {
                 "q10": 1,
                 "q50": 2,
                 "q90": 3,

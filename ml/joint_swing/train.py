@@ -7,17 +7,36 @@ import json
 import time
 from pathlib import Path
 
+import pandas as pd
+
 from feature_store import FeatureStore
 
 from ml.joint_swing.adapters import (
     inspect_dependency_paths,
+    validate_duration_deployment,
     validate_magnitude_for_scales,
 )
 from ml.joint_swing.candles import filter_recent_candles
 from ml.joint_swing.config import DAY_WINDOW_CHOICES
+from ml.joint_swing.artifacts import default_fusion_weight
+from ml.joint_swing.calibration import JointConfidenceModel
+from ml.joint_swing.dataset import (
+    build_joint_dataset,
+    dataset_report,
+    load_joint_dataset,
+    save_joint_dataset,
+)
+from ml.joint_swing.dependency import fit_magnitude_duration_dependency, save_dependency
+from ml.joint_swing.evaluate import (
+    prefix_invariance_report,
+    run_full_evaluation,
+    save_evaluation,
+)
+from ml.joint_swing.fusion_train import optimize_fusion_weight, save_fusion_model
 from ml.joint_swing.predictor import JointSwingPredictor
 from ml.joint_swing.progress import log, timed_step
 from ml.joint_swing.visualize import print_forecast_summary
+from ml.swing_classifier.predict import SwingClassifier
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,6 +99,25 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("reports/joint_swing"),
         help="Directory for JSON reports",
     )
+    parser.add_argument(
+        "--joint-model",
+        type=Path,
+        default=Path("models/joint_swing"),
+        help="Directory for joint training artifacts (fusion, confidence, dataset)",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite existing joint artifact files",
+    )
+    parser.add_argument(
+        "--research",
+        action="store_true",
+        help=(
+            "Allow inference when Week 12 duration targets are not "
+            "deployment-approved (baselines / abstain)"
+        ),
+    )
     return parser
 
 
@@ -138,13 +176,29 @@ def mode_predict(args: argparse.Namespace) -> None:
         else (args.scale,)
     )
     validate_magnitude_for_scales(args.magnitude, scales)
+    deployment = validate_duration_deployment(
+        args.duration,
+        scales,
+        research=args.research,
+    )
+    if args.research:
+        log(deployment.get("note", "Research mode enabled"))
+
+    fusion_weight = args.fusion_weight
+    if fusion_weight == 0.5 and args.joint_model.is_dir():
+        if len(scales) == 1:
+            loaded = default_fusion_weight(args.joint_model, scales[0])
+            if loaded != 0.5:
+                fusion_weight = loaded
+                log(f"Using trained fusion weight {fusion_weight:.2f} from {args.joint_model}")
 
     with timed_step("Load Week 10–12 model artifacts"):
         predictor = JointSwingPredictor.load(
             classifier=args.classifier,
             magnitude=args.magnitude,
             duration=args.duration,
-            classifier_fusion_weight=args.fusion_weight,
+            classifier_fusion_weight=fusion_weight,
+            joint_model=args.joint_model,
             on_progress=log,
         )
 
@@ -158,11 +212,14 @@ def mode_predict(args: argparse.Namespace) -> None:
             scales,
             symbol=args.symbol,
             timeframe=args.timeframe,
+            research_mode=args.research,
         )
 
     for scale, forecast in forecasts.items():
+        extras = {"research_mode": args.research}
         if args.days is not None:
-            forecast = {**forecast, "inference_days": args.days}
+            extras["inference_days"] = args.days
+        forecast = {**forecast, **extras}
         out_path = args.output / f"{scale}_forecast.json"
         out_path.write_text(
             json.dumps(forecast, indent=2) + "\n",
@@ -175,11 +232,181 @@ def mode_predict(args: argparse.Namespace) -> None:
     log(f"Finished in {elapsed:.1f}s")
 
 
-def mode_not_implemented(name: str) -> None:
-    raise NotImplementedError(
-        f"Mode {name!r} requires out-of-fold Week 10–12 predictions "
-        "(walk-forward joint training). Use --mode inspect or predict for V1."
+def _load_candles(args: argparse.Namespace) -> pd.DataFrame:
+    store = FeatureStore(args.root)
+    candles = store.read(
+        args.exchange,
+        args.market,
+        args.symbol,
+        args.timeframe,
     )
+    if candles.empty:
+        raise ValueError("No historical candles found")
+    if args.days is not None:
+        candles = filter_recent_candles(candles, args.days)
+    return candles
+
+
+def _resolve_scales(args: argparse.Namespace) -> tuple[str, ...]:
+    return (
+        ("micro", "intermediate", "major")
+        if args.scale == "all"
+        else (args.scale,)
+    )
+
+
+def _artifact_path(args: argparse.Namespace, scale: str, name: str) -> Path:
+    return args.joint_model / scale / name
+
+
+def _ensure_artifact(path: Path, *, force: bool) -> None:
+    if path.exists() and not force:
+        raise FileExistsError(
+            f"{path} already exists (pass --force to overwrite)"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def mode_prepare(args: argparse.Namespace) -> None:
+    scales = _resolve_scales(args)
+    validate_magnitude_for_scales(args.magnitude, scales)
+
+    with timed_step("Load candles"):
+        candles = _load_candles(args)
+        log(f"  {len(candles):,} candles")
+
+    classifier = SwingClassifier.load(args.classifier)
+    frames = []
+    for scale in scales:
+        with timed_step(f"Build OOF joint dataset ({scale})"):
+            log(
+                "  Retraining classifier folds for OOF probabilities "
+                "(this can take several minutes) ..."
+            )
+            frame = build_joint_dataset(
+                candles,
+                classifier,
+                args.magnitude,
+                args.duration,
+                scale,
+            )
+            path = _artifact_path(args, scale, "joint_dataset.parquet")
+            _ensure_artifact(path, force=args.force)
+            save_joint_dataset(frame, path)
+            log(f"  {dataset_report(frame)}")
+            log(f"  Wrote {path}")
+            frames.append(frame)
+
+    manifest = {
+        "mode": "prepare",
+        "scales": list(scales),
+        "days": args.days,
+        "rows": int(sum(len(frame) for frame in frames)),
+        "datasets": {
+            scale: str(_artifact_path(args, scale, "joint_dataset.parquet"))
+            for scale in scales
+        },
+    }
+    manifest_path = args.joint_model / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    log(f"Wrote {manifest_path}")
+
+
+def _load_prepared_frames(args: argparse.Namespace, scales: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+    frames = {}
+    for scale in scales:
+        path = _artifact_path(args, scale, "joint_dataset.parquet")
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Missing prepared dataset {path}. "
+                "Run --mode prepare first."
+            )
+        frames[scale] = load_joint_dataset(path)
+    return frames
+
+
+def mode_train(args: argparse.Namespace) -> None:
+    scales = _resolve_scales(args)
+    frames = _load_prepared_frames(args, scales)
+
+    for scale, frame in frames.items():
+        with timed_step(f"Optimize fusion weight ({scale})"):
+            report = optimize_fusion_weight(frame)
+            path = _artifact_path(args, scale, "fusion.json")
+            _ensure_artifact(path, force=args.force)
+            save_fusion_model(report, path)
+            log(f"  classifier_weight={report['classifier_weight']:.2f}")
+            log(f"  Wrote {path}")
+
+        with timed_step(f"Fit magnitude-duration dependency ({scale})"):
+            dependency = fit_magnitude_duration_dependency(frame)
+            path = _artifact_path(args, scale, "dependency.json")
+            _ensure_artifact(path, force=args.force)
+            save_dependency(dependency, path)
+            log(f"  {dependency}")
+            log(f"  Wrote {path}")
+
+
+def mode_calibrate(args: argparse.Namespace) -> None:
+    scales = _resolve_scales(args)
+    frames = _load_prepared_frames(args, scales)
+
+    for scale, frame in frames.items():
+        fusion_path = _artifact_path(args, scale, "fusion.json")
+        if not fusion_path.is_file():
+            raise FileNotFoundError(
+                f"Missing {fusion_path}. Run --mode train first."
+            )
+        fusion = json.loads(fusion_path.read_text(encoding="utf-8"))
+        weight = float(fusion["classifier_weight"])
+
+        with timed_step(f"Calibrate joint confidence ({scale})"):
+            model = JointConfidenceModel().fit(
+                frame,
+                classifier_weight=weight,
+            )
+            path = _artifact_path(args, scale, "confidence.json")
+            _ensure_artifact(path, force=args.force)
+            model.save(path)
+            log(f"  {model.training_info}")
+            log(f"  Wrote {path}")
+
+
+def mode_evaluate(args: argparse.Namespace) -> None:
+    scales = _resolve_scales(args)
+    frames = _load_prepared_frames(args, scales)
+
+    for scale, frame in frames.items():
+        fusion_path = _artifact_path(args, scale, "fusion.json")
+        fusion = (
+            json.loads(fusion_path.read_text(encoding="utf-8"))
+            if fusion_path.is_file()
+            else {"classifier_weight": args.fusion_weight}
+        )
+        weight = float(fusion.get("classifier_weight", args.fusion_weight))
+        confidence_path = _artifact_path(args, scale, "confidence.json")
+        confidence = (
+            JointConfidenceModel.load(confidence_path)
+            if confidence_path.is_file()
+            else None
+        )
+
+        with timed_step(f"Evaluate joint stack ({scale})"):
+            report = run_full_evaluation(
+                frame,
+                classifier_weight=weight,
+                confidence=confidence,
+            )
+            report["leakage_checks"] = prefix_invariance_report(frame)
+            eval_path = args.output / f"{scale}_evaluation.json"
+            eval_path.parent.mkdir(parents=True, exist_ok=True)
+            save_evaluation(report, eval_path)
+            log(f"Wrote {eval_path}")
+            print(json.dumps(report, indent=2))
 
 
 def main() -> None:
@@ -194,13 +421,13 @@ def main() -> None:
     elif args.mode == "predict":
         mode_predict(args)
     elif args.mode == "prepare":
-        mode_not_implemented("prepare")
+        mode_prepare(args)
     elif args.mode == "train":
-        mode_not_implemented("train")
+        mode_train(args)
     elif args.mode == "calibrate":
-        mode_not_implemented("calibrate")
+        mode_calibrate(args)
     elif args.mode == "evaluate":
-        mode_not_implemented("evaluate")
+        mode_evaluate(args)
 
 
 if __name__ == "__main__":

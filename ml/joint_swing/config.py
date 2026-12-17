@@ -17,10 +17,18 @@ MS_PER_DAY = 24 * 60 * 60 * 1000
 
 DAY_WINDOW_CHOICES = (90, 180, 360)
 
-MAGNITUDE_TARGET = "leg_magnitude_atr"
+MAGNITUDE_TARGET = "price_delta_atr"
 
 DURATION_TARGETS = ("pivot", "confirmation", "survival")
 
 DEFAULT_CLASSIFIER_FUSION_WEIGHT = 0.5
 
 PROBABILITY_TOLERANCE = 1e-6
+
+STRUCTURE_TO_FAMILY = {
+    "HH": "HIGH",
+    "LH": "HIGH",
+    "HL": "LOW",
+    "LL": "LOW",
+    "no_swing": "NO_EVENT",
+}
