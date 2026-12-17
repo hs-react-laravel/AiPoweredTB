@@ -630,6 +630,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--development", action="store_true")
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Write into an existing output directory (overwrites artifacts)",
+    )
+    parser.add_argument(
         "--attest-causal",
         action="store_true",
         help="Only after independent audit of source features and labels",
@@ -648,7 +653,12 @@ def main() -> None:
     if args.prepare_only:
         return
 
-    args.output.mkdir(parents=True, exist_ok=False)
+    if args.output.exists() and not args.force:
+        parser.error(
+            f"output already exists: {args.output} "
+            "(choose a new path or pass --force)"
+        )
+    args.output.mkdir(parents=True, exist_ok=True)
 
     manifest = {
         "reference": "a90b24a",

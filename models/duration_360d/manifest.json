@@ -19,6 +19,42 @@
         "artifacts": []
       },
       "dataset_sha256": "b9ec60352f0f39dca7165c44398bd2bd3fb5a62e31e2eecb6144b0b2d4f408fc"
+    },
+    "intermediate": {
+      "pivot": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "confirmation": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "survival": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "dataset_sha256": "08cfd45a37e8f3d3498c2b18a14f05a1ba0068f45f4c956cbc2093c82e8701b6"
+    },
+    "major": {
+      "pivot": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "confirmation": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "survival": {
+        "selected": "abstain",
+        "deployment_approved": false,
+        "artifacts": []
+      },
+      "dataset_sha256": "20f71c81bb306f252e602b4f48720a4bd1ebc59f3b99fd55d12040410cd0bf43"
     }
   },
   "days": 360
