@@ -16,9 +16,11 @@ import pandas as pd
 
 from features.spec import FeatureParams, spec_version
 from ml.swing_classifier.calibrate import CLASSES, DISPLAY_NAMES, SwingError, apply_temperature, legal_mask
+from ml.swing_classifier.features import ENRICHED_COLUMNS, add_maturity_features, regime_matrix
+from ml.swing_classifier.hierarchical import binary_two_column, blend_probabilities, combine_hierarchical
 from ml.trend_scanner import PIPELINE_FEATURE_COLUMNS
 
-SWING_VERSION = "1.0.0"
+SWING_VERSION = "1.1.0"
 SWING_NAME = "SmartBS Swing Classifier"
 
 SCALE_COLUMNS = (
@@ -40,7 +42,7 @@ SCALE_COLUMNS = (
     "last_ll",
     "last_eh",
     "last_el",
-)
+) + ENRICHED_COLUMNS
 FEATURE_COLUMNS = PIPELINE_FEATURE_COLUMNS + SCALE_COLUMNS
 PROBABILITY_COLUMNS = tuple(f"p_{name}" for name in CLASSES)
 
@@ -59,6 +61,12 @@ class SwingClassifier:
         temperatures: dict[str, float],
         iterations: dict[str, int],
         horizons: dict[str, int],
+        event_boosters: dict[str, lgb.Booster] | None = None,
+        shape_boosters: dict[str, lgb.Booster] | None = None,
+        event_iterations: dict[str, int] | None = None,
+        shape_iterations: dict[str, int] | None = None,
+        hierarchical_temperatures: dict[str, float] | None = None,
+        hierarchical_blend: dict[str, float] | None = None,
     ) -> None:
         self.feature_params = feature_params
         self.swing_params = swing_params
@@ -66,6 +74,14 @@ class SwingClassifier:
         self.temperatures = {name: float(value) for name, value in temperatures.items()}
         self.iterations = {name: int(value) for name, value in iterations.items()}
         self.horizons = {name: int(value) for name, value in horizons.items()}
+        self.event_boosters = dict(event_boosters or {})
+        self.shape_boosters = dict(shape_boosters or {})
+        self.event_iterations = {name: int(value) for name, value in (event_iterations or {}).items()}
+        self.shape_iterations = {name: int(value) for name, value in (shape_iterations or {}).items()}
+        self.hierarchical_temperatures = {
+            name: float(value) for name, value in (hierarchical_temperatures or {}).items()
+        }
+        self.hierarchical_blend = {name: float(value) for name, value in (hierarchical_blend or {}).items()}
         self.report: dict | None = None
 
     def predict(self, candles: pd.DataFrame) -> pd.DataFrame:
@@ -79,19 +95,46 @@ class SwingClassifier:
         from ml.swing_classifier.train import point_in_time_all
 
         frames = []
-        prepared = point_in_time_all(candles, self.feature_params, tuple(self.boosters))
+        regime = regime_matrix(candles, getattr(self.swing_params, "regime_path", None))
+        prepared = point_in_time_all(
+            candles,
+            self.feature_params,
+            tuple(self.boosters),
+            regime_probs=regime,
+        )
         for name in self.boosters:
-            frame = prepared[name]
+            frame = add_maturity_features(prepared[name], self.horizons[name])
             matrix = frame.loc[:, list(FEATURE_COLUMNS)].to_numpy(dtype=np.float64)
             ready = np.isfinite(matrix).all(axis=1)
             probabilities = np.full((len(frame), len(CLASSES)), np.nan)
             if ready.any():
+                direction = frame.loc[ready, "last_direction"].to_numpy(dtype=np.float64)
                 raw = np.asarray(
                     self.boosters[name].predict(matrix[ready], num_iteration=self.iterations[name]),
                     dtype=np.float64,
                 )
                 scaled = apply_temperature(raw, self.temperatures[name])
-                probabilities[ready] = legal_mask(scaled, frame.loc[ready, "last_direction"].to_numpy(dtype=np.float64))
+                flat = legal_mask(scaled, direction)
+                blend_weight = float(self.hierarchical_blend.get(name, 0.0))
+                event_model = self.event_boosters.get(name)
+                shape_model = self.shape_boosters.get(name)
+                if event_model is not None and shape_model is not None and blend_weight > 0:
+                    event_raw = binary_two_column(
+                        event_model.predict(matrix[ready], num_iteration=self.event_iterations[name])
+                    )
+                    shape_raw = binary_two_column(
+                        shape_model.predict(matrix[ready], num_iteration=self.shape_iterations[name])
+                    )
+                    temperature = float(self.hierarchical_temperatures.get(name, 1.0))
+                    hierarchical = combine_hierarchical(
+                        apply_temperature(event_raw, temperature),
+                        apply_temperature(shape_raw, temperature),
+                        direction,
+                    )
+                    hierarchical = legal_mask(hierarchical, direction)
+                    probabilities[ready] = blend_probabilities(flat, hierarchical, blend_weight)
+                else:
+                    probabilities[ready] = flat
             chosen = np.array([""] * len(frame), dtype=object)
             if ready.any():
                 chosen[ready] = np.asarray(CLASSES, dtype=object)[np.argmax(probabilities[ready], axis=1)]
@@ -118,6 +161,10 @@ class SwingClassifier:
         path.mkdir(parents=True, exist_ok=True)
         for name, booster in self.boosters.items():
             booster.save_model(str(path / f"{name}.txt"), num_iteration=self.iterations[name])
+        for name, booster in self.event_boosters.items():
+            booster.save_model(str(path / f"{name}_event.txt"), num_iteration=self.event_iterations[name])
+        for name, booster in self.shape_boosters.items():
+            booster.save_model(str(path / f"{name}_shape.txt"), num_iteration=self.shape_iterations[name])
         from dataclasses import asdict
 
         payload = {
@@ -132,6 +179,10 @@ class SwingClassifier:
             "temperatures": self.temperatures,
             "iterations": self.iterations,
             "horizons": self.horizons,
+            "event_iterations": self.event_iterations,
+            "shape_iterations": self.shape_iterations,
+            "hierarchical_temperatures": self.hierarchical_temperatures,
+            "hierarchical_blend": self.hierarchical_blend,
             "probability": "temperature-scaled class probability after the legal transition mask",
         }
         (path / "swing.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -161,6 +212,18 @@ class SwingClassifier:
         params = SwingParams.from_dict(payload["swing_params"])
         scales = [str(name) for name in payload["scales"]]
         boosters = {name: lgb.Booster(model_file=str(path / f"{name}.txt")) for name in scales}
+        event_boosters = {}
+        shape_boosters = {}
+        event_iterations = {}
+        shape_iterations = {}
+        for name in scales:
+            event_path = path / f"{name}_event.txt"
+            shape_path = path / f"{name}_shape.txt"
+            if event_path.is_file() and shape_path.is_file():
+                event_boosters[name] = lgb.Booster(model_file=str(event_path))
+                shape_boosters[name] = lgb.Booster(model_file=str(shape_path))
+                event_iterations[name] = int(payload.get("event_iterations", {}).get(name, 0)) or 1
+                shape_iterations[name] = int(payload.get("shape_iterations", {}).get(name, 0)) or 1
         classifier = cls(
             feature_params,
             params,
@@ -168,6 +231,14 @@ class SwingClassifier:
             temperatures={name: float(payload["temperatures"][name]) for name in scales},
             iterations={name: int(payload["iterations"][name]) for name in scales},
             horizons={name: int(payload["horizons"][name]) for name in scales},
+            event_boosters=event_boosters,
+            shape_boosters=shape_boosters,
+            event_iterations=event_iterations,
+            shape_iterations=shape_iterations,
+            hierarchical_temperatures={
+                name: float(value) for name, value in payload.get("hierarchical_temperatures", {}).items()
+            },
+            hierarchical_blend={name: float(value) for name, value in payload.get("hierarchical_blend", {}).items()},
         )
         report_path = path / "swing_report.json"
         if report_path.is_file():
