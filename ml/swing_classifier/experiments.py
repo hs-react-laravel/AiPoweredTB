@@ -29,6 +29,13 @@ _DEFAULT_MANIFEST = Path(__file__).resolve().parents[2] / "configs" / "swing_cla
 _LINEAGE_MANIFEST = (
     Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "experiments_1_2_0_lineage.json"
 )
+_EVENT_LINEAGE_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "experiments_1_3_0_b_lineage.json"
+)
+_LINEAGE_MANIFESTS: dict[str, Path] = {
+    "1.2.0": _LINEAGE_MANIFEST,
+    "1.3.0-B": _EVENT_LINEAGE_MANIFEST,
+}
 _CORRECTNESS_MANIFEST = (
     Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "correctness_1_3_0.json"
 )
@@ -107,24 +114,58 @@ def experiment_spec(experiment_id: str, manifest: dict[str, Any] | None = None) 
     return spec
 
 
-def load_lineage_manifest(path: Path | None = None) -> dict[str, Any]:
-    location = path or _LINEAGE_MANIFEST
+def load_lineage_manifest(
+    path: Path | None = None,
+    *,
+    lineage_key: str | None = None,
+) -> dict[str, Any]:
+    if path is not None:
+        location = path
+    elif lineage_key is not None:
+        location = _LINEAGE_MANIFESTS.get(lineage_key)
+        if location is None:
+            known = ", ".join(sorted(_LINEAGE_MANIFESTS))
+            raise SwingError(f"unknown lineage key {lineage_key!r}; choose from: {known}")
+    else:
+        location = _LINEAGE_MANIFEST
     if not location.is_file():
         raise SwingError(f"lineage manifest not found: {location}")
     return json.loads(location.read_text(encoding="utf-8"))
 
 
-def lineage_experiment_ids(manifest: dict[str, Any] | None = None) -> tuple[str, ...]:
-    data = manifest or load_lineage_manifest()
+def lineage_experiment_ids(
+    manifest: dict[str, Any] | None = None,
+    *,
+    lineage_key: str = "1.2.0",
+) -> tuple[str, ...]:
+    data = manifest or load_lineage_manifest(lineage_key=lineage_key)
     return tuple(str(value) for value in data.get("experiment_ids") or ())
 
 
+def lineage_manifest_for_experiment(experiment_id: str) -> dict[str, Any] | None:
+    for path in _LINEAGE_MANIFESTS.values():
+        data = load_lineage_manifest(path)
+        ids = tuple(str(value) for value in data.get("experiment_ids") or ())
+        if experiment_id in ids:
+            return data
+    return None
+
+
 def lineage_spec(experiment_id: str, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
-    data = manifest or load_lineage_manifest()
+    data = manifest or lineage_manifest_for_experiment(experiment_id)
+    if data is None:
+        raise SwingError(f"no lineage entry for experiment {experiment_id!r}")
     block = (data.get("experiments") or {}).get(experiment_id)
     if not block:
-        raise SwingError(f"no 1.2.0 lineage entry for {experiment_id!r}")
+        raise SwingError(f"no lineage metadata for {experiment_id!r}")
     return dict(block)
+
+
+def all_lineage_experiment_ids() -> tuple[str, ...]:
+    ids: list[str] = []
+    for key in sorted(_LINEAGE_MANIFESTS):
+        ids.extend(lineage_experiment_ids(lineage_key=key))
+    return tuple(ids)
 
 
 def swing_params_for_experiment(
@@ -195,13 +236,14 @@ def train_experiment(
         "manifest": str(manifest_path()),
         "swing_params": params.to_dict(),
     }
-    if experiment_id in lineage_experiment_ids():
+    lineage = lineage_manifest_for_experiment(experiment_id)
+    if lineage is not None:
         from ml.swing_classifier.research_gate import evaluate_research_gate
 
-        lineage = load_lineage_manifest()
         classifier.report["lineage"] = {
             "id": experiment_id,
             **lineage_spec(experiment_id, lineage),
+            "lineage_key": lineage.get("lineage"),
         }
         classifier.report["research_gate"] = evaluate_research_gate(classifier.report, lineage=lineage)
     return classifier
@@ -343,7 +385,12 @@ def _train_cli(args: argparse.Namespace) -> None:
 def _batch_train_cli(args: argparse.Namespace) -> None:
     from feature_store import FeatureStore
 
-    ids = lineage_experiment_ids() if args.lineage == "1.2.0" else tuple(args.experiments or ())
+    if args.lineage in _LINEAGE_MANIFESTS:
+        ids = lineage_experiment_ids(lineage_key=args.lineage)
+    elif args.experiments:
+        ids = tuple(args.experiments)
+    else:
+        ids = ()
     if not ids:
         raise SwingError("no experiments selected for batch train")
 
@@ -393,7 +440,8 @@ def _research_gate_cli(args: argparse.Namespace) -> None:
 
 def _compare_lineage_cli(args: argparse.Namespace) -> None:
     root = output_root()
-    directories = [root / exp_id for exp_id in lineage_experiment_ids()]
+    lineage_key = getattr(args, "lineage", "1.2.0")
+    directories = [root / exp_id for exp_id in lineage_experiment_ids(lineage_key=lineage_key)]
     missing = [path for path in directories if not (path / "swing_report.json").is_file()]
     if missing and not args.allow_missing:
         names = ", ".join(path.name for path in missing)
@@ -456,8 +504,12 @@ def main(argv: list[str] | None = None) -> None:
     compare_parser.add_argument("directories", nargs="+", help="Experiment output directories")
     compare_parser.set_defaults(command="compare")
 
-    batch_parser = sub.add_parser("batch-train", help="Train each experiment in the 1.2.0 research lineage")
-    batch_parser.add_argument("--lineage", default="1.2.0", help="Lineage key (default trains 1.2.0-A … G)")
+    batch_parser = sub.add_parser("batch-train", help="Train each experiment in a roadmap lineage")
+    batch_parser.add_argument(
+        "--lineage",
+        default="1.2.0",
+        help="Lineage key: 1.2.0 (A…G) or 1.3.0-B (B0…B4)",
+    )
     batch_parser.add_argument("--experiments", nargs="*", default=None, help="Optional explicit experiment ids")
     batch_parser.add_argument("--skip-existing", action="store_true", help="Skip ids with swing_report.json")
     batch_parser.add_argument("--exchange", default="binance")
@@ -474,7 +526,8 @@ def main(argv: list[str] | None = None) -> None:
     gate_parser.add_argument("directory", help="Experiment output directory")
     gate_parser.set_defaults(command="research-gate")
 
-    lineage_compare = sub.add_parser("compare-lineage", help="Compare all saved 1.2.0-A…G runs under experiments/")
+    lineage_compare = sub.add_parser("compare-lineage", help="Compare saved runs for a roadmap lineage")
+    lineage_compare.add_argument("--lineage", default="1.2.0", help="Lineage key: 1.2.0 or 1.3.0-B")
     lineage_compare.add_argument("--allow-missing", action="store_true")
     lineage_compare.set_defaults(command="compare-lineage")
 

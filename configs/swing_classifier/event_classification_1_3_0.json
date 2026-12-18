@@ -1,0 +1,33 @@
+{
+  "lineage": "1.3.0-B",
+  "title": "Improve event classification",
+  "priority": "very_high",
+  "train_manifest": "configs/swing_classifier/experiments.json",
+  "lineage_manifest": "configs/swing_classifier/experiments_1_3_0_b_lineage.json",
+  "experiment_ids": ["1.3.0-B0", "1.3.0-B1", "1.3.0-B2", "1.3.0-B3", "1.3.0-B4"],
+  "experiments": {
+    "1.3.0-B0": { "task": "Corrected incumbent flat classifier" },
+    "1.3.0-B1": { "task": "Separate binary event and conditional shape models" },
+    "1.3.0-B2": { "task": "Revised event-class weighting" },
+    "1.3.0-B3": { "task": "Independent binary probability calibration" },
+    "1.3.0-B4": { "task": "Optional survival-based event probability" }
+  },
+  "decision_policy": {
+    "no_swing_threshold": {
+      "selected_on": "validation",
+      "objective": "maximize validation no-swing F1 on calibrated five-class probabilities",
+      "applies_to": "swing label column and discrete reporting metrics only",
+      "preserves_calibrated_probabilities": true,
+      "joint_swing_contract": "Joint Swing Intelligence reads p_* columns; thresholds must not reshape probabilities"
+    }
+  },
+  "evaluation_metrics": [
+    "binary_log_loss",
+    "brier",
+    "no_swing_precision",
+    "no_swing_recall",
+    "no_swing_pr_auc",
+    "probability_calibration",
+    "event_detection_coverage"
+  ]
+}

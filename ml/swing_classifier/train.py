@@ -73,7 +73,12 @@ from ml.swing_classifier.relation_classifier import (
     relation_side_masks,
 )
 from ml.swing_classifier.hierarchical import hierarchical_probabilities_staged
-from ml.swing_classifier.threshold import decisions_with_event_threshold, select_event_threshold
+from ml.swing_classifier.threshold import (
+    decisions_with_event_threshold,
+    decisions_with_no_swing_threshold,
+    select_event_threshold,
+    select_no_swing_threshold,
+)
 from ml.swing_classifier.features_contract import DEFAULT_FEATURE_COLUMNS
 from ml.swing_classifier.predict import FEATURE_COLUMNS, SWING_NAME, SWING_VERSION, SwingClassifier
 from ml.swing_events import attach_prediction_sampling, event_config_from_swing_params, prediction_sample_mask
@@ -357,6 +362,7 @@ def train_swing_classifier(
     relation_high_iterations: dict[str, int] = {}
     relation_low_iterations: dict[str, int] = {}
     event_thresholds: dict[str, float] = {}
+    no_swing_thresholds: dict[str, float] = {}
     hierarchical_temperatures: dict[str, float] = {}
     hierarchical_blend: dict[str, float] = {}
     staged_head_calibrators: dict[str, dict] = {}
@@ -397,6 +403,8 @@ def train_swing_classifier(
                 staged_head_calibrators[name] = trained["staged_head_calibrators"]
         if trained.get("event_threshold") is not None:
             event_thresholds[name] = float(trained["event_threshold"])
+        if trained.get("no_swing_threshold") is not None:
+            no_swing_thresholds[name] = float(trained["no_swing_threshold"])
         if trained.get("multi_horizon"):
             multi_horizon_artifacts[name] = trained["multi_horizon"]["artifacts"]
         scale_reports.append(trained["report"])
@@ -419,6 +427,7 @@ def train_swing_classifier(
         relation_high_iterations=relation_high_iterations,
         relation_low_iterations=relation_low_iterations,
         event_thresholds=event_thresholds,
+        no_swing_thresholds=no_swing_thresholds,
         hierarchical_temperatures=hierarchical_temperatures,
         hierarchical_blend=hierarchical_blend,
         staged_head_calibrators=staged_head_calibrators,
@@ -857,6 +866,7 @@ def _train_scale(
     iteration = _best_iteration(booster, params.n_estimators)
     hierarchical_payload: dict = {}
     event_threshold: float | None = None
+    no_swing_threshold: float | None = None
     if params.hierarchical and params.hierarchical_variant != "A":
         hierarchical_payload = _fit_hierarchical_heads(
             labeled,
@@ -867,6 +877,7 @@ def _train_scale(
         )
     raw_calibration = np.asarray(booster.predict(x_calibration, num_iteration=iteration), dtype=np.float64)
     calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    validation_direction = labeled.loc[masks["validation"], "last_direction"].to_numpy(dtype=np.float64)
     temperature = fit_temperature(raw_calibration, y_calibration, calibration_direction)
     flat_calibration = legal_mask(apply_temperature(raw_calibration, temperature), calibration_direction)
     if params.hierarchical and params.hierarchical_variant == "A":
@@ -886,6 +897,10 @@ def _train_scale(
     scaled_test = apply_temperature(raw_test, temperature)
     flat_test = legal_mask(scaled_test, test_direction)
     final_test = flat_test
+    if not hierarchical_payload:
+        raw_validation = np.asarray(booster.predict(x_validation, num_iteration=iteration), dtype=np.float64)
+        flat_validation = legal_mask(apply_temperature(raw_validation, temperature), validation_direction)
+        no_swing_threshold = select_no_swing_threshold(flat_validation, y_validation)
     if hierarchical_payload:
         hierarchical_calibration = hierarchical_payload["calibration_probabilities"]
         hierarchical_temperature = fit_temperature(
@@ -899,6 +914,14 @@ def _train_scale(
         )
         final_test = blend_probabilities(flat_test, hierarchical_test, blend_weight)
         hierarchical_payload["hierarchical_temperature"] = hierarchical_temperature
+        raw_validation = np.asarray(booster.predict(x_validation, num_iteration=iteration), dtype=np.float64)
+        flat_validation = legal_mask(apply_temperature(raw_validation, temperature), validation_direction)
+        hier_validation = legal_mask(
+            apply_temperature(hierarchical_payload["validation_probabilities"], hierarchical_temperature),
+            validation_direction,
+        )
+        final_validation = blend_probabilities(flat_validation, hier_validation, blend_weight)
+        no_swing_threshold = select_no_swing_threshold(final_validation, y_validation)
         event_positive_cal = np.clip(hierarchical_payload["calibration_event_positive"], 0.0, 1.0)
         event_positive_test = np.clip(hierarchical_payload["test_event_positive"], 0.0, 1.0)
         rel_higher_cal = hierarchical_payload.get("calibration_relation_higher")
@@ -1018,6 +1041,20 @@ def _train_scale(
             "no_swing_precision": threshold_metrics["per_class"]["no_swing"]["precision"],
             "coverage": float(np.mean(threshold_guess != CLASS_INDEX["no_swing"])),
         }
+    if no_swing_threshold is not None:
+        quiet_guess = decisions_with_no_swing_threshold(final_test, no_swing_threshold)
+        quiet_metrics = classification_metrics(y_test, quiet_guess)
+        report["no_swing_threshold_policy"] = {
+            "no_swing_threshold": float(no_swing_threshold),
+            "selected_on": "validation",
+            "distorts_probabilities": False,
+            "accuracy": quiet_metrics["accuracy"],
+            "balanced_accuracy": quiet_metrics["balanced_accuracy"],
+            "macro_f1": quiet_metrics["macro_f1"],
+            "no_swing_recall": quiet_metrics["per_class"]["no_swing"]["recall"],
+            "no_swing_precision": quiet_metrics["per_class"]["no_swing"]["precision"],
+            "coverage": float(np.mean(quiet_guess != CLASS_INDEX["no_swing"])),
+        }
     example = {
         "scale": name,
         "open_time_utc": format_utc(int(test_block["open_time_ms"].iloc[-1])),
@@ -1089,6 +1126,8 @@ def _train_scale(
             }
     elif event_threshold is not None:
         payload["event_threshold"] = event_threshold
+    if no_swing_threshold is not None:
+        payload["no_swing_threshold"] = no_swing_threshold
     if multi_horizon_payload:
         payload["multi_horizon"] = multi_horizon_payload
     return payload
@@ -1182,6 +1221,7 @@ def _fit_hierarchical_staged(
     )
     direction_iteration = _best_iteration(direction_booster, params.n_estimators)
     calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    validation_direction = labeled.loc[masks["validation"], "last_direction"].to_numpy(dtype=np.float64)
     test_direction = labeled.loc[masks["test"], "last_direction"].to_numpy(dtype=np.float64)
     from ml.swing_classifier.binary_calibration import calibrator_to_dict, fit_binary_calibrator
 
@@ -1221,6 +1261,16 @@ def _fit_hierarchical_staged(
         event_calibrator=event_calibrator,
         direction_calibrator=direction_calibrator,
     )
+    validation_probabilities, validation_event_positive, validation_direction_high = hierarchical_probabilities_staged(
+        event_booster,
+        event_iteration,
+        direction_booster,
+        direction_iteration,
+        x_validation,
+        validation_direction,
+        event_calibrator=event_calibrator,
+        direction_calibrator=direction_calibrator,
+    )
     test_probabilities, test_event_positive, test_direction_high = hierarchical_probabilities_staged(
         event_booster,
         event_iteration,
@@ -1237,6 +1287,7 @@ def _fit_hierarchical_staged(
         "event_iteration": event_iteration,
         "shape_iteration": direction_iteration,
         "calibration_probabilities": calibration_probabilities,
+        "validation_probabilities": validation_probabilities,
         "test_probabilities": test_probabilities,
         "calibration_event_positive": calibration_event_positive,
         "test_event_positive": test_event_positive,
@@ -1295,6 +1346,7 @@ def _fit_hierarchical_legacy(
     )
     shape_iteration = _best_iteration(shape_booster, params.n_estimators)
     calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    validation_direction = labeled.loc[masks["validation"], "last_direction"].to_numpy(dtype=np.float64)
     test_direction = labeled.loc[masks["test"], "last_direction"].to_numpy(dtype=np.float64)
     calibration_probabilities = _hierarchical_probabilities(
         event_booster,
@@ -1303,6 +1355,14 @@ def _fit_hierarchical_legacy(
         shape_iteration,
         x_calibration,
         calibration_direction,
+    )
+    validation_probabilities = _hierarchical_probabilities(
+        event_booster,
+        shape_booster,
+        event_iteration,
+        shape_iteration,
+        x_validation,
+        validation_direction,
     )
     test_probabilities = _hierarchical_probabilities(
         event_booster,
@@ -1318,6 +1378,7 @@ def _fit_hierarchical_legacy(
         "event_iteration": event_iteration,
         "shape_iteration": shape_iteration,
         "calibration_probabilities": calibration_probabilities,
+        "validation_probabilities": validation_probabilities,
         "test_probabilities": test_probabilities,
     }
 
@@ -1415,6 +1476,7 @@ def _fit_hierarchical_modern(
         )
         shape_iteration = _best_iteration(shape_booster, params.n_estimators)
     calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    validation_direction = labeled.loc[masks["validation"], "last_direction"].to_numpy(dtype=np.float64)
     test_direction = labeled.loc[masks["test"], "last_direction"].to_numpy(dtype=np.float64)
     calibration_probabilities, calibration_event_positive, calibration_relation_higher = hierarchical_probabilities_v2(
         event_booster,
@@ -1427,6 +1489,19 @@ def _fit_hierarchical_modern(
         relation_low_iteration,
         x_calibration,
         calibration_direction,
+        split_relations=split_relations,
+    )
+    validation_probabilities, validation_event_positive, validation_relation_higher = hierarchical_probabilities_v2(
+        event_booster,
+        event_iteration,
+        shape_booster,
+        shape_iteration,
+        relation_high_booster,
+        relation_high_iteration,
+        relation_low_booster,
+        relation_low_iteration,
+        x_validation,
+        validation_direction,
         split_relations=split_relations,
     )
     test_probabilities, test_event_positive, test_relation_higher = hierarchical_probabilities_v2(
@@ -1452,10 +1527,13 @@ def _fit_hierarchical_modern(
         "relation_high_iteration": relation_high_iteration,
         "relation_low_iteration": relation_low_iteration,
         "calibration_probabilities": calibration_probabilities,
+        "validation_probabilities": validation_probabilities,
         "test_probabilities": test_probabilities,
         "calibration_event_positive": calibration_event_positive,
+        "validation_event_positive": validation_event_positive,
         "test_event_positive": test_event_positive,
         "calibration_relation_higher": calibration_relation_higher,
+        "validation_relation_higher": validation_relation_higher,
         "test_relation_higher": test_relation_higher,
     }
 

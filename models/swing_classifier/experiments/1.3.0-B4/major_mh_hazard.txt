@@ -1,0 +1,167 @@
+tree
+version=v4
+num_class=1
+num_tree_per_iteration=1
+label_index=0
+max_feature_idx=111
+objective=binary sigmoid:1
+feature_names=dstack tstack phase phase_stack spread_z leap_d leap_t swing_high swing_low hh hl lh ll bos_up bos_down support_dist_z resistance_dist_z ema_dist_z rsi_z macd_hist_z momentum_z atr_pct_z realized_vol_z volume_ratio_z structure_side structure_persistence structure_strength structure_bos structure_choch structure_retracement has_swing last_direction bars_since_swing leg_atr support_dist resistance_dist last_hh last_hl last_lh last_ll last_eh last_el active_leg_atr active_leg_age active_leg_velocity active_leg_acceleration active_leg_efficiency active_extreme_age active_reversal_ratio active_leg_vs_previous active_age_vs_median distance_to_same_side_pivot same_side_breakout confirmation_progress swing_relation_lag_2 swing_relation_lag_3 swing_relation_lag_4 hh_ratio_10 hl_ratio_10 lh_ratio_10 ll_ratio_10 higher_high_streak lower_low_streak structure_transition_rate continuation_ratio swing_magnitude_trend swing_duration_trend micro_structure_side micro_last_relation micro_last_direction micro_leg_atr micro_active_leg_atr micro_active_leg_age micro_confirmation_progress intermediate_structure_side intermediate_last_relation intermediate_last_direction intermediate_leg_atr intermediate_active_leg_atr intermediate_active_leg_age intermediate_confirmation_progress major_structure_side major_last_relation major_last_direction major_leg_atr major_active_leg_atr major_active_leg_age major_confirmation_progress micro_intermediate_agreement micro_major_agreement intermediate_major_agreement all_scales_agree cross_scale_divergence countertrend_leg major_range_position intermediate_range_position distance_major_high_atr distance_major_low_atr major_retracement_ratio micro_vs_major_leg_ratio p_bull_trending p_bear_trending p_low_volatility_range p_high_volatility_range swing_age_ratio leg_atr_roll_z trend_continuation_score retracement_x_leg exhaustion_score future_step future_step_ratio future_step_log
+feature_infos=[-12:12] [-12:12] [0:5] [-1:1] [-4.3828069387013571:3.2604804082239864] [-17:16] [-5:14] [0:1] [0:1] [0:1] [0:1] [0:1] [0:1] [0:1] [0:1] [-4.9093303950262301:4.5189832015674298] [-5.7328445077599923:3.8820877703247718] [-5.1247839549896481:5.5200807891622476] [-3.9350154643195046:4.5777919788432202] [-3.5262392193782643:4.5789377544546523] [-6.9233318169324827:5.7413978603500038] [-2.2489516436693262:6.1378377241882047] [-3.0759972630118315:7.5943322029160178] [-1.2371800969387459:8.2769542783387422] [-1:1] [0:8] [0:0.88888888888888884] [-1:1] [-1:1] [0:0.99466392061411657] none [-1:1] [0:472] [2.7749939533113976:56.955772377387333] [0:123.7972014869929] [0:47.502035435033982] [0:1] [0:1] [0:1] [0:1] none none [-1.3535166664387617:47.502035435033982] [1:566] [-8.4157894736839047:9726.6000000000058] [-203.10833333333113:9615.4770992366466] [0.0019288242650344076:4.7263964409292525] [0:218] [0:0.99959228623082697] [0.0022756257970956515:3320.0833333413902] [0.0068728522336769758:6.8531468531468533] [-23.809313500298988:123.7972014869929] [0:1] [0:0.99959228623082697] [1:4] [1:4] [1:4] [0:0.5] [0.10000000000000001:0.5] [0:0.5] [0:0.40000000000000002] [0:7] [0:4] [0.1111111111111111:0.88888888888888884] [0.22222222222222221:0.88888888888888884] [-8.5340807867872623:9.7564269276234992] [-124:112.40000000000001] [-1:1] [1:4] [-1:1] [0.88209319132182784:9.697790275350485] [0.37445308400566718:12.517855887960938] [0:38] [0:2] [-1:1] [1:4] [-1:1] [2.2686184832794871:23.68990151823704] [0.27719093280026191:24.301897335319566] [0:226] [0:0.99567061906615917] [-1:1] [0:4] [-1:1] [2.7749939533113976:56.955772377387333] [-1.3535166664387617:47.502035435033982] [1:566] [0:0.99959228623082697] [0:1] [0:1] [0:1] [0:1] [0:0.94280904158206336] [0:1] [0:1] [0:1] [-23.809313500298988:47.502035435033982] [-15.006488057967426:123.7972014869929] [0:0.99466392061411657] [0.012665290344781246:1.655709154239682] none none none none [0:2.3959390862944163] [-9.7467943448091479:9.7467943448090022] [-1:1] [0:37.60406279511988] [-0.2385743600290389:0.23841026310348401] [1:288] [0.003472222222222222:1] [0.69314718055994529:5.6664266881124323]
+tree_sizes=1078
+
+Tree=0
+num_leaves=9
+num_cat=0
+split_feature=48 29 80 23 4 46 29 35
+split_gain=208.016 95.3501 153.351 107.277 100.572 87.1244 83.8153 28.3017
+threshold=0.86370892638432439 0.6620388263788809 0.16940783467552398 2.2017036327661024 -2.7350104441525431 0.16461508876487294 0.78654142697271912 4.1448349033009171
+decision_type=2 2 2 2 2 2 2 2
+left_child=1 2 5 -4 7 -1 -6 -3
+right_child=-2 4 3 -5 6 -7 -8 -9
+leaf_value=-1.4176754133138831 -1.3698479505470409 -1.4617229910969431 -1.4679847055502808 -1.4460324661672552 -1.4879384783389429 -1.4766358913519904 -1.4743916982948788 -1.3973926028080301
+leaf_weight=21.811541467905045 16.195306435227394 11.69906170666218 645.75864143669605 291.63462235033512 805.52013333141804 1885.5995309203863 843.37702232599258 15.080028623342512
+leaf_count=153 61 115 6693 2620 9358 20569 9082 84
+internal_value=-1.47399 -1.47439 -1.47105 -1.46112 -1.48007 -1.47592 -1.48102 -1.42351
+internal_weight=4536.68 4520.48 2844.8 937.393 1675.68 1907.41 1648.9 26.7791
+internal_count=48735 48674 30035 9313 18639 20722 18440 199
+is_linear=0
+shrinkage=1
+
+
+end of trees
+
+feature_importances:
+structure_retracement=2
+spread_z=1
+volume_ratio_z=1
+resistance_dist=1
+active_leg_efficiency=1
+active_reversal_ratio=1
+intermediate_confirmation_progress=1
+
+parameters:
+[boosting: gbdt]
+[objective: binary]
+[metric: binary_logloss]
+[tree_learner: serial]
+[device_type: cpu]
+[data_sample_strategy: bagging]
+[data: ]
+[valid: ]
+[num_iterations: 600]
+[learning_rate: 0.03]
+[num_leaves: 11]
+[num_threads: 0]
+[seed: 7]
+[deterministic: 0]
+[force_col_wise: 1]
+[force_row_wise: 0]
+[histogram_pool_size: -1]
+[max_depth: 4]
+[min_data_in_leaf: 50]
+[min_sum_hessian_in_leaf: 0.001]
+[bagging_fraction: 0.9]
+[pos_bagging_fraction: 1]
+[neg_bagging_fraction: 1]
+[bagging_freq: 1]
+[bagging_seed: 7]
+[bagging_by_query: 0]
+[feature_fraction: 0.9]
+[feature_fraction_bynode: 1]
+[feature_fraction_seed: 7]
+[extra_trees: 0]
+[extra_seed: 6516]
+[early_stopping_round: 0]
+[early_stopping_min_delta: 0]
+[first_metric_only: 0]
+[max_delta_step: 0]
+[lambda_l1: 0.5]
+[lambda_l2: 1]
+[linear_lambda: 0]
+[min_gain_to_split: 0]
+[drop_rate: 0.1]
+[max_drop: 50]
+[skip_drop: 0.5]
+[xgboost_dart_mode: 0]
+[uniform_drop: 0]
+[drop_seed: 15215]
+[top_rate: 0.2]
+[other_rate: 0.1]
+[min_data_per_group: 100]
+[max_cat_threshold: 32]
+[cat_l2: 10]
+[cat_smooth: 10]
+[max_cat_to_onehot: 4]
+[top_k: 20]
+[monotone_constraints: ]
+[monotone_constraints_method: basic]
+[monotone_penalty: 0]
+[feature_contri: ]
+[forcedsplits_filename: ]
+[refit_decay_rate: 0.9]
+[cegb_tradeoff: 1]
+[cegb_penalty_split: 0]
+[cegb_penalty_feature_lazy: ]
+[cegb_penalty_feature_coupled: ]
+[path_smooth: 0]
+[interaction_constraints: ]
+[verbosity: -1]
+[saved_feature_importance_type: 0]
+[use_quantized_grad: 0]
+[num_grad_quant_bins: 4]
+[quant_train_renew_leaf: 0]
+[stochastic_rounding: 1]
+[linear_tree: 0]
+[max_bin: 255]
+[max_bin_by_feature: ]
+[min_data_in_bin: 3]
+[bin_construct_sample_cnt: 200000]
+[data_random_seed: 61]
+[is_enable_sparse: 1]
+[enable_bundle: 1]
+[use_missing: 1]
+[zero_as_missing: 0]
+[feature_pre_filter: 1]
+[pre_partition: 0]
+[two_round: 0]
+[header: 0]
+[label_column: ]
+[weight_column: ]
+[group_column: ]
+[ignore_column: ]
+[categorical_feature: ]
+[forcedbins_filename: ]
+[precise_float_parser: 0]
+[parser_config_file: ]
+[objective_seed: 15521]
+[num_class: 1]
+[is_unbalance: 0]
+[scale_pos_weight: 1]
+[sigmoid: 1]
+[boost_from_average: 1]
+[reg_sqrt: 0]
+[alpha: 0.9]
+[fair_c: 1]
+[poisson_max_delta_step: 0.7]
+[tweedie_variance_power: 1.5]
+[lambdarank_truncation_level: 30]
+[lambdarank_norm: 1]
+[label_gain: ]
+[lambdarank_position_bias_regularization: 0]
+[eval_at: ]
+[multi_error_top_k: 1]
+[auc_mu_weights: ]
+[num_machines: 1]
+[local_listen_port: 12400]
+[time_out: 120]
+[machine_list_filename: ]
+[machines: ]
+[gpu_platform_id: -1]
+[gpu_device_id: -1]
+[gpu_device_id_list: ]
+[gpu_use_dp: 0]
+[num_gpu: 1]
+
+end of parameters
+
+pandas_categorical:null

@@ -26,6 +26,7 @@ DURATION_TARGETS = ("pivot", "confirmation", "survival")
 
 
 def classification_from_row(row: pd.Series, scale: str) -> dict[str, Any]:
+    """Build JSI inputs from calibrated ``p_*`` columns only (never threshold-gated labels)."""
     probs = {name: float(row[f"p_{name}"]) for name in CLASSES}
     return {
         "scale": scale,

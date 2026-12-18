@@ -59,6 +59,7 @@ class SwingClassifier:
         relation_high_iterations: dict[str, int] | None = None,
         relation_low_iterations: dict[str, int] | None = None,
         event_thresholds: dict[str, float] | None = None,
+        no_swing_thresholds: dict[str, float] | None = None,
         staged_head_calibrators: dict[str, dict] | None = None,
         feature_columns: tuple[str, ...] | None = None,
         multi_horizon_artifacts: dict[str, dict] | None = None,
@@ -85,6 +86,7 @@ class SwingClassifier:
         }
         self.relation_low_iterations = {name: int(value) for name, value in (relation_low_iterations or {}).items()}
         self.event_thresholds = {name: float(value) for name, value in (event_thresholds or {}).items()}
+        self.no_swing_thresholds = {name: float(value) for name, value in (no_swing_thresholds or {}).items()}
         self.staged_head_calibrators = dict(staged_head_calibrators or {})
         self.multi_horizon_artifacts = dict(multi_horizon_artifacts or {})
         self.report: dict | None = None
@@ -95,8 +97,14 @@ class SwingClassifier:
         ``swing`` is the event with the highest probability. The probability
         columns sum to 1 on rows the model can score. A class that cannot
         follow the last confirmed swing is zero.
+
+        When a ``no_swing_threshold`` is stored for a scale, the ``swing`` label
+        column uses that validation-tuned gate for display only; ``p_*`` columns
+        are never rescaled (downstream fusion, including Joint Swing Intelligence,
+        must read the probability columns).
         """
 
+        from ml.swing_classifier.threshold import decisions_with_no_swing_threshold
         from ml.swing_classifier.train import point_in_time_all
 
         frames = []
@@ -131,8 +139,13 @@ class SwingClassifier:
                     direction,
                 )
             chosen = np.array([""] * len(frame), dtype=object)
+            threshold = self.no_swing_thresholds.get(name)
             if score.any():
-                chosen[score] = np.asarray(CLASSES, dtype=object)[np.argmax(probabilities[score], axis=1)]
+                if threshold is not None:
+                    indices = decisions_with_no_swing_threshold(probabilities[score], threshold)
+                    chosen[score] = np.asarray(CLASSES, dtype=object)[indices]
+                else:
+                    chosen[score] = np.asarray(CLASSES, dtype=object)[np.argmax(probabilities[score], axis=1)]
             payload = {
                 "open_time_ms": frame["open_time_ms"].to_numpy(dtype=np.int64),
                 "available_at_ms": frame["available_at_ms"].to_numpy(dtype=np.int64),
@@ -200,6 +213,7 @@ class SwingClassifier:
             "relation_high_iterations": self.relation_high_iterations,
             "relation_low_iterations": self.relation_low_iterations,
             "event_thresholds": self.event_thresholds,
+            "no_swing_thresholds": self.no_swing_thresholds,
             "staged_head_calibrators": self.staged_head_calibrators,
             "probability": "temperature-scaled class probability after the legal transition mask",
         }
@@ -293,6 +307,9 @@ class SwingClassifier:
             relation_high_iterations=relation_high_iterations,
             relation_low_iterations=relation_low_iterations,
             event_thresholds={name: float(value) for name, value in payload.get("event_thresholds", {}).items()},
+            no_swing_thresholds={
+                name: float(value) for name, value in payload.get("no_swing_thresholds", {}).items()
+            },
             staged_head_calibrators=dict(payload.get("staged_head_calibrators") or {}),
             feature_columns=saved_columns,
             multi_horizon_artifacts=_load_multi_horizon(path),

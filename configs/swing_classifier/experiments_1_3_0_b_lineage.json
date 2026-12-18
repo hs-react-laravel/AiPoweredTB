@@ -1,0 +1,52 @@
+{
+  "lineage": "1.3.0-B",
+  "title": "Improve event classification (train independently)",
+  "experiment_ids": [
+    "1.3.0-B0",
+    "1.3.0-B1",
+    "1.3.0-B2",
+    "1.3.0-B3",
+    "1.3.0-B4"
+  ],
+  "experiments": {
+    "1.3.0-B0": {
+      "modification": "Flat multiclass booster with modern feature stack (corrected incumbent)",
+      "objective": "Event baseline without staged heads"
+    },
+    "1.3.0-B1": {
+      "modification": "Staged variant D: separate event and direction binaries",
+      "objective": "Isolate event vs conditional shape learning"
+    },
+    "1.3.0-B2": {
+      "modification": "Staged heads with inverse-frequency event class weighting",
+      "objective": "Improve no-swing recall without changing architecture"
+    },
+    "1.3.0-B3": {
+      "modification": "Platt calibration on staged heads and multi-horizon events",
+      "objective": "Calibrated event probabilities for fusion and reporting"
+    },
+    "1.3.0-B4": {
+      "modification": "Discrete-time hazard multi-horizon event head",
+      "objective": "Survival-style P(no swing by H) complement to five-class path"
+    }
+  },
+  "decision_policy": {
+    "no_swing_threshold": {
+      "selected_on": "validation",
+      "distorts_probabilities": false
+    }
+  },
+  "validation_targets": {
+    "skill": { "micro": 0.28, "intermediate": 0.30, "major": 0.10 },
+    "balanced_accuracy": { "micro": 0.68, "intermediate": 0.68, "major": 0.62 },
+    "no_swing_recall_min": 0.20,
+    "no_swing_precision_min": 0.12,
+    "no_swing_f1_min": 0.08,
+    "max_predicted_no_swing_rate": 0.45,
+    "ece_max": 0.14,
+    "retained_horizon_count": 2,
+    "event_skill_positive_at_retained_horizons": true,
+    "pr_auc_above_prevalence_baseline": true,
+    "walk_forward_min_positive_skill_fold_share": 0.6
+  }
+}
