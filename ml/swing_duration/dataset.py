@@ -5,18 +5,12 @@ import numpy as np
 import pandas as pd
 
 from ml.structure_forecast.dataset import (
-    prepare_dataset,
     chronological_masks,
     feature_matrix,
 )
 
-from features.indicators import atr
-from structure.multi_scale import detect_scales
-
-from ml.swing_duration.features import (
-    attach_duration_features,
-    feature_matrix as duration_matrix,
-)
+from ml.swing_duration.features import feature_matrix as duration_matrix
+from ml.swing_events import prediction_sample_mask
 
 
 REQUIRED_COLUMNS = (
@@ -70,6 +64,10 @@ def attach_duration_targets(
 
     event = frame["event"].eq(1)
     ready = frame["ready"].fillna(False).astype(bool)
+    sample = pd.Series(
+        prediction_sample_mask(frame),
+        index=frame.index,
+    )
 
     observed = frame["observed_bars"].to_numpy(
         dtype=float
@@ -175,6 +173,7 @@ def attach_duration_targets(
     frame["pivot_duration_ready"] = (
         ready
         & future_pivot
+        & sample
     )
 
     # ==================================================
@@ -188,6 +187,7 @@ def attach_duration_targets(
     frame["confirm_duration_ready"] = (
         ready
         & event
+        & sample
     )
 
     # ==================================================
@@ -204,6 +204,7 @@ def attach_duration_targets(
 
     frame["survival_ready"] = (
         ready
+        & sample
         & frame["survival_duration"].gt(0)
     )
 
@@ -240,11 +241,17 @@ def prepare_duration_dataset(
     candles: pd.DataFrame,
     classifier,
     min_completed_legs: int = 5,
+    *,
+    cache_dir=None,
+    force_cache: bool = False,
+    series=None,
 ) -> dict[str, pd.DataFrame]:
     """
     Prepare Week 12 labels and causal
     duration-specific features.
     """
+
+    from ml.swing_events.dataset_cache import load_or_build_datasets
 
     candles = (
         candles.sort_values("open_time_ms")
@@ -252,56 +259,19 @@ def prepare_duration_dataset(
         .copy()
     )
 
-    datasets = prepare_dataset(
+    result = load_or_build_datasets(
         candles,
         classifier,
+        cache_dir=cache_dir,
+        min_completed_legs=min_completed_legs,
+        force=force_cache,
+        series=series,
     )
 
-    ranges = atr(
-        candles["high"].to_numpy(dtype=float),
-        candles["low"].to_numpy(dtype=float),
-        candles["close"].to_numpy(dtype=float),
-        14,
-    )
-
-    structures = {
-        result.name: result.swings
-        for result in detect_scales(
-            candles,
-            ranges,
-        )
-    }
-
-    result = {}
-
-    for scale, frame in datasets.items():
-
+    for scale, frame in result.items():
         print(
-            f"Preparing duration features: {scale}",
-            flush=True,
-        )
-
-        frame = attach_duration_targets(
-            frame=frame,
-            horizon=classifier.horizons[scale],
-        )
-
-        frame = attach_duration_features(
-            frame=frame,
-            swings=structures[scale],
-            min_completed_legs=min_completed_legs,
-        )
-
-        result[scale] = frame
-
-        print(
-            f"  Total rows: {len(frame):,}",
-            flush=True,
-        )
-
-        print(
-            "  Duration features ready: "
-            f"{frame['duration_features_ready'].sum():,}",
+            f"Duration dataset {scale}: {len(frame):,} rows, "
+            f"duration_features_ready={int(frame['duration_features_ready'].sum()):,}",
             flush=True,
         )
 

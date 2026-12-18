@@ -74,3 +74,39 @@ class EventConfig:
 
 
 DEFAULT_CONFIG = EventConfig()
+
+
+def event_config_from_swing_params(params: object | None, horizon: int) -> EventConfig | None:
+    """Return None when event sampling is disabled on ``params``."""
+
+    if params is not None and not getattr(params, "event_sampling", True):
+        return None
+    retracement = 0.50
+    max_refresh: int | None = None
+    if params is not None:
+        retracement = float(getattr(params, "retracement_threshold", 0.50))
+        max_refresh = getattr(params, "max_refresh_bars", None)
+    if max_refresh is not None:
+        return event_config_for_horizon(
+            horizon,
+            retracement_threshold=retracement,
+            max_refresh_bars=int(max_refresh),
+        )
+    return event_config_for_horizon(horizon, retracement_threshold=retracement)
+
+
+def event_config_for_horizon(
+    horizon: int,
+    *,
+    retracement_threshold: float = 0.50,
+    max_refresh_bars: int | None = None,
+) -> EventConfig:
+    """Scale periodic refresh (E6) to the coverage horizon when not overridden."""
+
+    if horizon < 1:
+        raise ValueError("horizon must be at least 1")
+    refresh = max_refresh_bars if max_refresh_bars is not None else max(int(horizon), 1)
+    return EventConfig(
+        retracement_threshold=retracement_threshold,
+        max_refresh_bars=refresh,
+    )

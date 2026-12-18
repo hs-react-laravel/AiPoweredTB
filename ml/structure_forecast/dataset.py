@@ -8,8 +8,22 @@ from features.indicators import atr
 from structure.multi_scale import detect_scales
 from ml.swing_classifier.train import point_in_time_all
 from ml.swing_classifier.predict import FEATURE_COLUMNS
+from ml.swing_events import (
+    attach_prediction_sampling,
+    event_config_from_swing_params,
+    prediction_sample_mask,
+)
 
 QUANTILES = (0.10, 0.25, 0.50, 0.75, 0.90)
+
+
+def resolve_event_config(classifier, horizon: int):
+    """Build per-scale event sampling from the trained classifier contract."""
+
+    return event_config_from_swing_params(
+        getattr(classifier, "swing_params", None),
+        horizon,
+    )
 
 
 def prepare_dataset(candles, classifier):
@@ -85,7 +99,26 @@ def prepare_dataset(candles, classifier):
         frame["pivot_index"] = -1
         frame["confirm_index"] = -1
 
+        matrix = frame[list(FEATURE_COLUMNS)].to_numpy(
+            dtype=float
+        )
+
+        frame["ready"] = (
+            np.isfinite(matrix).all(axis=1)
+            & np.isfinite(ranges)
+            & (ranges > 0)
+            & (frame["has_swing"] == 1)
+        )
+
+        frame = attach_prediction_sampling(
+            frame,
+            resolve_event_config(classifier, horizon),
+        )
+        predict = prediction_sample_mask(frame)
+
         for i, pos in enumerate(positions):
+            if not predict[i]:
+                continue
             if pos >= len(swings):
                 continue
 
@@ -129,17 +162,6 @@ def prepare_dataset(candles, classifier):
             (frame["event"] == 1)
             & (frame["pivot_bars"] <= 0)
         )
-        
-        matrix = frame[list(FEATURE_COLUMNS)].to_numpy(
-            dtype=float
-        )
-
-        frame["ready"] = (
-            np.isfinite(matrix).all(axis=1)
-            & np.isfinite(ranges)
-            & (ranges > 0)
-            & (frame["has_swing"] == 1)
-        )
 
         frame = attach_event_identity(frame)
 
@@ -162,6 +184,7 @@ def chronological_masks(frame):
     bar = frame["bar_index"].to_numpy()
     end = frame["label_end"].to_numpy()
     ready = frame["ready"].to_numpy(dtype=bool)
+    sample = prediction_sample_mask(frame)
 
     boundaries = (
         0,
@@ -180,6 +203,7 @@ def chronological_masks(frame):
     ):
         masks[name] = (
             ready
+            & sample
             & (bar >= start)
             & (bar < stop)
             & (end < stop)

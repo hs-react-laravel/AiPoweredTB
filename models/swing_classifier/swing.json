@@ -1,5 +1,5 @@
 {
-  "swing_version": "1.0.0",
+  "swing_version": "1.1.0",
   "swing_name": "SmartBS Swing Classifier",
   "feature_spec_version": "1.0.0",
   "feature_params": {
@@ -32,7 +32,12 @@
     "min_child_samples": 80,
     "early_stopping_rounds": 40,
     "max_class_weight": 10.0,
-    "seed": 7
+    "seed": 7,
+    "regime_path": "models/regime_detector",
+    "hierarchical": true,
+    "event_sampling": true,
+    "retracement_threshold": 0.5,
+    "max_refresh_bars": null
   },
   "feature_columns": [
     "dstack",
@@ -76,7 +81,16 @@
     "last_lh",
     "last_ll",
     "last_eh",
-    "last_el"
+    "last_el",
+    "p_bull_trending",
+    "p_bear_trending",
+    "p_low_volatility_range",
+    "p_high_volatility_range",
+    "swing_age_ratio",
+    "leg_atr_roll_z",
+    "trend_continuation_score",
+    "retracement_x_leg",
+    "exhaustion_score"
   ],
   "class_order": [
     "HH",
@@ -91,19 +105,35 @@
     "major"
   ],
   "temperatures": {
-    "micro": 1.0148779304598585,
-    "intermediate": 0.9777315910662732,
-    "major": 1.085277427809315
+    "micro": 1.1517903814728756,
+    "intermediate": 1.0378852387070594,
+    "major": 9.925000000000002
   },
   "iterations": {
-    "micro": 294,
-    "intermediate": 115,
-    "major": 52
+    "micro": 75,
+    "intermediate": 205,
+    "major": 1
   },
   "horizons": {
-    "micro": 9,
-    "intermediate": 45,
-    "major": 213
+    "micro": 10,
+    "intermediate": 49,
+    "major": 170
+  },
+  "event_iterations": {
+    "micro": 133,
+    "intermediate": 129
+  },
+  "shape_iterations": {
+    "micro": 108,
+    "intermediate": 126
+  },
+  "hierarchical_temperatures": {
+    "micro": 1.4192163908865953,
+    "intermediate": 1.178100314044591
+  },
+  "hierarchical_blend": {
+    "micro": 0.0,
+    "intermediate": 0.0
   },
   "probability": "temperature-scaled class probability after the legal transition mask"
 }

@@ -207,6 +207,11 @@ def render_report(report: dict) -> str:
         (
             f"{series['rows']} bars"
             + (f" of {series['symbol']} {series['timeframe']}" if series.get("symbol") else "")
+            + (
+                f" (last {series['training_days']} calendar days)"
+                if series.get("training_days")
+                else ""
+            )
             + f", from {series['first_open_time_utc']} to {series['last_open_time_utc']}."
         ),
         (

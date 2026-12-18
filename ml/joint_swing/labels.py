@@ -14,6 +14,13 @@ def attach_classifier_labels(
     classifier: object,
     candles: pd.DataFrame,
 ) -> pd.DataFrame:
+    if "swing_label" in frame.columns:
+        out = frame.copy()
+        out["realized_family"] = out["swing_label"].map(
+            lambda name: STRUCTURE_TO_FAMILY.get(str(name), "")
+        )
+        return out
+
     from ml.swing_classifier.train import assign_event_labels, attach_scale
     from features.pipeline import FeaturePipeline
     from ml.swing_classifier.train import _atr, _ordered_candles

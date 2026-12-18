@@ -13,8 +13,8 @@ from ml.swing_classifier.predict import (
     FEATURE_COLUMNS,
 )
 
+from ml.swing_events.dataset_cache import load_or_build_datasets
 from ml.structure_forecast.dataset import (
-    prepare_dataset,
     chronological_masks,
 )
 
@@ -32,13 +32,18 @@ def inspect_scale(scale, frame):
     ready = frame["ready"].astype(bool)
 
     usable = frame.loc[ready].copy()
+    samples = (
+        usable.loc[usable["predict_bar"].astype(bool)].copy()
+        if "predict_bar" in usable.columns
+        else usable.copy()
+    )
 
-    events = usable.loc[
-        usable["event"] == 1
+    events = samples.loc[
+        samples["event"] == 1
     ].copy()
 
-    no_events = usable.loc[
-        usable["event"] == 0
+    no_events = samples.loc[
+        samples["event"] == 0
     ]
 
     highs = events.loc[
@@ -473,10 +478,7 @@ def main():
         flush=True,
     )
 
-    datasets = prepare_dataset(
-        candles,
-        classifier,
-    )
+    datasets = load_or_build_datasets(candles, classifier)
 
     if args.scale != "all":
 

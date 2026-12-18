@@ -6,11 +6,9 @@ import json
 import time
 from datetime import timedelta
 
-from feature_store import FeatureStore
 from ml.swing_classifier.predict import SwingClassifier
 
 from ml.structure_forecast.dataset import (
-    prepare_dataset,
     QUANTILES,
 )
 
@@ -108,7 +106,12 @@ def print_dataset_summary(datasets):
         ready = frame["ready"].to_numpy(dtype=bool)
         usable = frame.loc[ready]
 
-        events = usable.loc[usable["event"] == 1]
+        samples = (
+            usable.loc[usable["predict_bar"].astype(bool)]
+            if "predict_bar" in usable.columns
+            else usable
+        )
+        events = samples.loc[samples["event"] == 1]
 
         high_count = (
             events["event_direction"] == 1
@@ -239,17 +242,15 @@ def main():
 
     stage_start = time.perf_counter()
 
-    store = FeatureStore(args.root)
+    from ml.swing_events.dataset_cache import read_store_candles
 
-    candles = store.read(
+    candles, series = read_store_candles(
         args.exchange,
         args.market,
         args.symbol,
         args.timeframe,
+        root=args.root,
     )
-
-    if candles.empty:
-        raise ValueError("No historical candles found")
 
     log(f"Loaded {len(candles):,} candles")
 
@@ -266,12 +267,10 @@ def main():
 
     stage_start = time.perf_counter()
 
-    datasets = prepare_dataset(candles, classifier)
+    from ml.swing_events.dataset_cache import load_or_build_datasets
 
-    datasets = {
-        scale: datasets[scale]
-        for scale in scales
-    }
+    datasets = load_or_build_datasets(candles, classifier, series=series)
+    datasets = {scale: datasets[scale] for scale in scales}
 
     log(
         f"Dataset preparation completed in "

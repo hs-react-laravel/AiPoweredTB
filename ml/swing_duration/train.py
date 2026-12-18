@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import json
 import importlib
 import math
 from pathlib import Path
@@ -142,8 +143,9 @@ def prepare(args: argparse.Namespace) -> None:
 
     classifier = SwingClassifier.load(args.classifier)
 
-    candles = load_candles(args.candles)
-    candles = candles.sort_values("open_time_ms").reset_index(drop=True)
+    from ml.swing_events.dataset_cache import load_candles_from_args
+
+    candles, series = load_candles_from_args(args)
 
     if args.days is not None:
         candles = recent_candles(candles, args.days)
@@ -155,24 +157,43 @@ def prepare(args: argparse.Namespace) -> None:
     if dict(classifier.horizons) != SCALES:
         raise ValueError("Classifier horizons mismatch")
 
-    frames = prepare_duration_dataset(candles, classifier)
+    from ml.swing_events.dataset_cache import (
+        DEFAULT_CACHE_ROOT,
+        manifest_path,
+        resolve_cache_dir,
+    )
+
+    cache_dir = resolve_cache_dir(
+        getattr(args, "cache_dir", None) or DEFAULT_CACHE_ROOT,
+        series,
+    )
+    frames = prepare_duration_dataset(
+        candles,
+        classifier,
+        cache_dir=getattr(args, "cache_dir", None) or DEFAULT_CACHE_ROOT,
+        force_cache=bool(getattr(args, "force_cache", False)),
+        series=series,
+    )
 
     args.prepared.mkdir(parents=True, exist_ok=True)
+    manifest = manifest_path(cache_dir)
+    if manifest.is_file():
+        write(args.prepared / "source.json", json.loads(manifest.read_text(encoding="utf-8")))
+    else:
+        meta = {
+            "classifier": str(args.classifier),
+            "reference": "swing_events_cache",
+        }
+        if getattr(args, "candles", None):
+            meta["candles_sha256"] = digest(Path(args.candles))
+        if series is not None:
+            meta["series"] = series
+        if args.days is not None:
+            meta["days"] = args.days
+        write(args.prepared / "source.json", meta)
+
     for scale, frame in frames.items():
-        frame.to_parquet(
-            args.prepared / f"{scale}.parquet",
-            index=False,
-        )
-
-    meta = {
-        "candles_sha256": digest(Path(args.candles)),
-        "classifier": str(args.classifier),
-        "reference": "a90b24a",
-    }
-    if args.days is not None:
-        meta["days"] = args.days
-
-    write(args.prepared / "source.json", meta)
+        frame.to_parquet(args.prepared / f"{scale}.parquet", index=False)
 
 
 def run_target(
@@ -608,12 +629,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser.add_argument("--prepared", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--candles")
+    from ml.swing_events.dataset_cache import add_store_arguments
+
+    add_store_arguments(parser)
     parser.add_argument(
         "--classifier",
         type=Path,
         default=Path("models/swing_classifier"),
         help="Directory containing the trained swing classifier",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=Path("data/cache/swing_events"),
+        help="Shared swing-event dataset cache directory",
+    )
+    parser.add_argument(
+        "--force-cache",
+        action="store_true",
+        help="Rebuild the swing-event cache even when the manifest matches",
     )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--scale", choices=tuple(SCALES))
@@ -647,11 +681,10 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    if args.candles:
+    if args.prepare_only or args.candles or not args.prepared.joinpath("micro.parquet").is_file():
         prepare(args)
-
-    if args.prepare_only:
-        return
+        if args.prepare_only:
+            return
 
     if args.output.exists() and not args.force:
         parser.error(

@@ -12,12 +12,33 @@ from ml.swing_events.config import (
     EVENT_NAMES,
     EVENT_PRIORITY,
     EventConfig,
+    event_config_for_horizon,
+    event_config_from_swing_params,
 )
 from ml.swing_events.detector import detect_events, event_column, fired_event_ids, primary_event_id
+from ml.swing_events.dataset_cache import (
+    DEFAULT_CACHE_ROOT,
+    add_store_arguments,
+    build_swing_event_datasets,
+    load_cached_datasets,
+    load_candles_from_args,
+    load_or_build_datasets,
+    read_store_candles,
+    resolve_cache_dir,
+    save_cached_datasets,
+    series_from_store,
+)
 from ml.swing_events.evaluate import event_counts, summarize_sampling
-from ml.swing_events.sampler import attach_event_flags, prediction_mask, sample_prediction_bars
+from ml.swing_events.sampler import (
+    attach_event_flags,
+    attach_prediction_sampling,
+    prediction_mask,
+    prediction_sample_mask,
+    sample_prediction_bars,
+)
 
 __all__ = [
+    "DEFAULT_CACHE_ROOT",
     "DEFAULT_CONFIG",
     "EVENT_E1",
     "EVENT_E2",
@@ -29,13 +50,26 @@ __all__ = [
     "EVENT_NAMES",
     "EVENT_PRIORITY",
     "EventConfig",
+    "event_config_for_horizon",
+    "event_config_from_swing_params",
     "attach_event_flags",
+    "add_store_arguments",
+    "attach_prediction_sampling",
+    "build_swing_event_datasets",
     "detect_events",
     "event_column",
     "event_counts",
     "fired_event_ids",
+    "load_cached_datasets",
+    "load_candles_from_args",
+    "load_or_build_datasets",
+    "read_store_candles",
+    "resolve_cache_dir",
     "prediction_mask",
+    "prediction_sample_mask",
     "primary_event_id",
     "sample_prediction_bars",
+    "save_cached_datasets",
+    "series_from_store",
     "summarize_sampling",
 ]

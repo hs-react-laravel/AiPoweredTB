@@ -14,9 +14,9 @@ from ml.joint_swing.config import SCALES
 from ml.joint_swing.labels import attach_classifier_labels
 from ml.joint_swing.oof import generate_classifier_oof, merge_classifier_predictions
 from ml.joint_swing.oof_models import generate_duration_oof, generate_magnitude_oof
-from ml.structure_forecast.dataset import chronological_masks, prepare_dataset
+from ml.structure_forecast.dataset import chronological_masks
 from ml.swing_classifier.calibrate import CLASSES
-from ml.swing_duration.dataset import prepare_duration_dataset
+from ml.swing_events.dataset_cache import load_or_build_datasets
 
 
 PARTITION_ORDER = ("train", "validation", "calibration", "test")
@@ -39,6 +39,7 @@ def build_joint_dataset(
     include_non_oof: bool = False,
     use_oof_week11_12: bool = True,
     on_progress=None,
+    series=None,
 ) -> pd.DataFrame:
     from ml.swing_magnitude.model import QuantileModel
     from ml.joint_swing.adapters import magnitude_model_path
@@ -47,10 +48,9 @@ def build_joint_dataset(
     if scale not in SCALES:
         raise ValueError(f"Unknown scale {scale}")
 
-    structure_sets = prepare_dataset(candles, classifier)
-    structure = structure_sets[scale]
-    duration_sets = prepare_duration_dataset(candles, classifier)
-    duration = duration_sets[scale]
+    shared = load_or_build_datasets(candles, classifier, series=series)
+    structure = shared[scale]
+    duration = shared[scale]
 
     in_sample = classifier.predict(candles)
     in_sample = in_sample.loc[in_sample["scale"] == scale].copy()

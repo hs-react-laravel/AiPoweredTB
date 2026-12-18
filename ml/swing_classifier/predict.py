@@ -18,6 +18,7 @@ from features.spec import FeatureParams, spec_version
 from ml.swing_classifier.calibrate import CLASSES, DISPLAY_NAMES, SwingError, apply_temperature, legal_mask
 from ml.swing_classifier.features import ENRICHED_COLUMNS, add_maturity_features, regime_matrix
 from ml.swing_classifier.hierarchical import binary_two_column, blend_probabilities, combine_hierarchical
+from ml.swing_events import attach_prediction_sampling, event_config_from_swing_params
 from ml.trend_scanner import PIPELINE_FEATURE_COLUMNS
 
 SWING_VERSION = "1.1.0"
@@ -106,11 +107,18 @@ class SwingClassifier:
             frame = add_maturity_features(prepared[name], self.horizons[name])
             matrix = frame.loc[:, list(FEATURE_COLUMNS)].to_numpy(dtype=np.float64)
             ready = np.isfinite(matrix).all(axis=1)
+            frame = frame.copy()
+            frame["ready"] = ready & (frame["has_swing"].to_numpy(dtype=np.float64) >= 0.5)
+            frame = attach_prediction_sampling(
+                frame,
+                event_config_from_swing_params(self.swing_params, self.horizons[name]),
+            )
+            score = ready & frame["predict_bar"].to_numpy(dtype=bool)
             probabilities = np.full((len(frame), len(CLASSES)), np.nan)
-            if ready.any():
-                direction = frame.loc[ready, "last_direction"].to_numpy(dtype=np.float64)
+            if score.any():
+                direction = frame.loc[score, "last_direction"].to_numpy(dtype=np.float64)
                 raw = np.asarray(
-                    self.boosters[name].predict(matrix[ready], num_iteration=self.iterations[name]),
+                    self.boosters[name].predict(matrix[score], num_iteration=self.iterations[name]),
                     dtype=np.float64,
                 )
                 scaled = apply_temperature(raw, self.temperatures[name])
@@ -120,10 +128,10 @@ class SwingClassifier:
                 shape_model = self.shape_boosters.get(name)
                 if event_model is not None and shape_model is not None and blend_weight > 0:
                     event_raw = binary_two_column(
-                        event_model.predict(matrix[ready], num_iteration=self.event_iterations[name])
+                        event_model.predict(matrix[score], num_iteration=self.event_iterations[name])
                     )
                     shape_raw = binary_two_column(
-                        shape_model.predict(matrix[ready], num_iteration=self.shape_iterations[name])
+                        shape_model.predict(matrix[score], num_iteration=self.shape_iterations[name])
                     )
                     temperature = float(self.hierarchical_temperatures.get(name, 1.0))
                     hierarchical = combine_hierarchical(
@@ -132,12 +140,12 @@ class SwingClassifier:
                         direction,
                     )
                     hierarchical = legal_mask(hierarchical, direction)
-                    probabilities[ready] = blend_probabilities(flat, hierarchical, blend_weight)
+                    probabilities[score] = blend_probabilities(flat, hierarchical, blend_weight)
                 else:
-                    probabilities[ready] = flat
+                    probabilities[score] = flat
             chosen = np.array([""] * len(frame), dtype=object)
-            if ready.any():
-                chosen[ready] = np.asarray(CLASSES, dtype=object)[np.argmax(probabilities[ready], axis=1)]
+            if score.any():
+                chosen[score] = np.asarray(CLASSES, dtype=object)[np.argmax(probabilities[score], axis=1)]
             payload = {
                 "open_time_ms": frame["open_time_ms"].to_numpy(dtype=np.int64),
                 "available_at_ms": frame["available_at_ms"].to_numpy(dtype=np.int64),
@@ -145,6 +153,8 @@ class SwingClassifier:
                 "horizon": np.full(len(frame), self.horizons[name], dtype=np.int64),
                 "last_relation": frame["last_relation"].to_numpy(dtype=object),
                 "last_direction": frame["last_direction"].to_numpy(dtype=np.float64),
+                "predict_bar": frame["predict_bar"].to_numpy(dtype=bool),
+                "prediction_event": frame["prediction_event"].to_numpy(dtype=object),
                 "swing": chosen,
             }
             for index, column in enumerate(PROBABILITY_COLUMNS):

@@ -15,6 +15,23 @@ from ml.swing_events.config import (
 from ml.swing_events.detector import detect_events, event_column, fired_event_ids, primary_event_id
 
 
+def attach_prediction_sampling(
+    frame: pd.DataFrame,
+    config: EventConfig | None,
+) -> pd.DataFrame:
+    """Apply E1–E6 sampling, or mark every ``ready`` row when ``config`` is None."""
+
+    if config is None:
+        out = frame.copy()
+        ready = out["ready"].fillna(False).to_numpy(dtype=bool) if "ready" in out.columns else np.ones(len(out), dtype=bool)
+        out["predict_bar"] = ready
+        out["prediction_event"] = ""
+        out["prediction_events"] = ""
+        out["prediction_refresh_only"] = False
+        return out
+    return sample_prediction_bars(frame, config)
+
+
 def sample_prediction_bars(
     frame: pd.DataFrame,
     config: EventConfig | None = None,
@@ -63,6 +80,15 @@ def sample_prediction_bars(
     out["prediction_events"] = all_tags
     out["prediction_refresh_only"] = refresh_only
     return out
+
+
+def prediction_sample_mask(frame: pd.DataFrame) -> np.ndarray:
+    """True for rows selected for prediction; all rows when sampling is disabled."""
+
+    count = len(frame)
+    if "predict_bar" not in frame.columns:
+        return np.ones(count, dtype=bool)
+    return frame["predict_bar"].fillna(False).to_numpy(dtype=bool)
 
 
 def prediction_mask(frame: pd.DataFrame) -> np.ndarray:

@@ -16,6 +16,7 @@ from ml.swing_classifier.train import (
     _block_masks,
     assign_event_labels,
     point_in_time,
+    recent_candles,
     train_swing_classifier,
 )
 
@@ -92,6 +93,16 @@ def test_a_later_candle_does_not_rewrite_an_earlier_swing_state():
     pd.testing.assert_frame_equal(full.loc[:250, columns], prefix.loc[:250, columns])
     assert "next_type" not in full.columns
     assert set(FEATURE_COLUMNS) <= set(full.columns)
+
+
+def test_recent_candles_keeps_the_tail_window():
+    frame = _market(500, seed=3)
+    trimmed = recent_candles(frame, 2)
+    latest = int(frame["open_time_ms"].max())
+    start_ms = latest - 2 * 24 * 60 * 60 * 1000
+    assert int(trimmed["open_time_ms"].min()) > start_ms
+    assert int(trimmed["open_time_ms"].max()) == latest
+    assert len(trimmed) < len(frame)
 
 
 def test_classifier_trains_masks_transitions_and_reloads(tmp_path):

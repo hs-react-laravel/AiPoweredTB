@@ -308,6 +308,15 @@ def mode_prepare(args: argparse.Namespace) -> None:
                 "  Retraining classifier folds for OOF probabilities "
                 "(this can take several minutes) ..."
             )
+            from ml.swing_events.dataset_cache import series_from_store
+
+            series = series_from_store(
+                args.exchange,
+                args.market,
+                args.symbol,
+                args.timeframe,
+                root=args.root,
+            )
             frame = build_joint_dataset(
                 candles,
                 classifier,
@@ -316,6 +325,7 @@ def mode_prepare(args: argparse.Namespace) -> None:
                 scale,
                 use_oof_week11_12=not args.frozen_week11_12,
                 on_progress=log,
+                series=series,
             )
             path = _artifact_path(args, scale, "joint_dataset.parquet")
             _ensure_artifact(path, force=args.force)

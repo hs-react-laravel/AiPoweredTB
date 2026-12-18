@@ -25,6 +25,8 @@ import pandas as pd
 
 from data.availability import format_utc
 from feature_store import FeatureStore
+
+MS_PER_DAY = 24 * 60 * 60 * 1000
 from features.indicators import atr as wilder_atr
 from features.pipeline import FeaturePipeline
 from features.spec import FeatureParams, spec_version
@@ -57,6 +59,7 @@ from ml.swing_classifier.hierarchical import (
     shape_label_index,
 )
 from ml.swing_classifier.predict import FEATURE_COLUMNS, SCALE_COLUMNS, SWING_NAME, SWING_VERSION, SwingClassifier
+from ml.swing_events import attach_prediction_sampling, event_config_from_swing_params, prediction_sample_mask
 from structure.classifier import swing_relation
 from structure.directional_change import DirectionalChange
 from structure.multi_scale import ATR_LENGTH, SCALES
@@ -91,6 +94,9 @@ class SwingParams:
     seed: int = 7
     regime_path: str | None = "models/regime_detector"
     hierarchical: bool = True
+    event_sampling: bool = True
+    retracement_threshold: float = 0.50
+    max_refresh_bars: int | None = None
 
     def validate(self) -> None:
         if not self.scales or any(name not in SCALE_BY_NAME for name in self.scales):
@@ -121,6 +127,14 @@ class SwingParams:
             raise SwingError("learning_rate must be positive")
         if not np.isfinite(self.max_class_weight) or self.max_class_weight < 1:
             raise SwingError("max_class_weight must be at least 1")
+        if not 0.0 < self.retracement_threshold <= 1.0:
+            raise SwingError("retracement_threshold must be in (0, 1]")
+        if self.max_refresh_bars is not None and (
+            isinstance(self.max_refresh_bars, bool)
+            or not isinstance(self.max_refresh_bars, int)
+            or self.max_refresh_bars < 1
+        ):
+            raise SwingError("max_refresh_bars must be a positive integer when set")
 
     def to_dict(self) -> dict:
         payload = asdict(self)
@@ -152,6 +166,12 @@ class SwingParams:
             data["regime_path"] = None
         if "hierarchical" not in data:
             data["hierarchical"] = False
+        if "event_sampling" not in data:
+            data["event_sampling"] = True
+        if "retracement_threshold" not in data:
+            data["retracement_threshold"] = 0.50
+        if "max_refresh_bars" not in data:
+            data["max_refresh_bars"] = None
         params = cls(**data)
         params.validate()
         return params
@@ -172,6 +192,22 @@ class SwingClock:
     next_confirm: np.ndarray
 
 
+def recent_candles(candles: pd.DataFrame, days: int) -> pd.DataFrame:
+    """Keep candles strictly after ``latest - days`` calendar days."""
+
+    if days <= 0:
+        raise SwingError("--days must be positive")
+    frame = candles.sort_values("open_time_ms").reset_index(drop=True)
+    if frame.empty:
+        raise SwingError("no candles to window")
+    latest = int(frame["open_time_ms"].max())
+    start_ms = latest - days * MS_PER_DAY
+    selected = frame.loc[frame["open_time_ms"] > start_ms].reset_index(drop=True)
+    if selected.empty:
+        raise SwingError("no candles in the selected day window")
+    return selected
+
+
 def train_swing_classifier(
     candles: pd.DataFrame,
     feature_params: FeatureParams | None = None,
@@ -179,6 +215,7 @@ def train_swing_classifier(
     *,
     symbol: str | None = None,
     timeframe: str | None = None,
+    training_days: int | None = None,
 ) -> SwingClassifier:
     """Fit one classifier per scale on a purged prefix and score the tail once."""
 
@@ -256,6 +293,11 @@ def train_swing_classifier(
             "rows": int(len(ordered)),
             "first_open_time_utc": format_utc(int(opens[0])),
             "last_open_time_utc": format_utc(int(opens[-1])),
+            **(
+                {"training_days": int(training_days)}
+                if training_days is not None
+                else {}
+            ),
         },
         "scales": scale_reports,
         "gate": {"passed": bool(passed), "scales": gate_rows},
@@ -447,11 +489,25 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output", default="models/swing_classifier")
     parser.add_argument("--regime", default="models/regime_detector")
     parser.add_argument("--no-hierarchical", action="store_true")
+    parser.add_argument(
+        "--days",
+        type=int,
+        choices=(90, 180, 360),
+        help="Use only the most recent N calendar days of stored candles",
+    )
     args = parser.parse_args(argv)
     store = FeatureStore(args.root)
     candles = store.read(args.exchange, args.market, args.symbol, args.timeframe)
     if candles.empty:
         raise SwingError(f"no candles stored for {args.symbol} {args.timeframe}")
+    if args.days is not None:
+        candles = recent_candles(candles, args.days)
+        print(
+            f"training window: last {args.days} days, "
+            f"{len(candles):,} bars "
+            f"({format_utc(int(candles['open_time_ms'].iloc[0]))} .. "
+            f"{format_utc(int(candles['open_time_ms'].iloc[-1]))})"
+        )
     swing_params = SwingParams(
         regime_path=args.regime,
         hierarchical=not args.no_hierarchical,
@@ -461,6 +517,7 @@ def main(argv: list[str] | None = None) -> None:
         swing_params=swing_params,
         symbol=args.symbol,
         timeframe=args.timeframe,
+        training_days=args.days,
     )
     path = classifier.save(args.output)
     gate = classifier.report["gate"]
@@ -491,6 +548,11 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
     labeled = frame.copy()
     labeled["label"] = label
     labeled["label_end"] = label_end
+    labeled["ready"] = ready & (labeled["has_swing"].to_numpy(dtype=np.float64) >= 0.5)
+    labeled = attach_prediction_sampling(
+        labeled,
+        event_config_from_swing_params(params, horizon),
+    )
     masks = _block_masks(
         labeled["bar_index"].to_numpy(dtype=np.int64),
         label,
@@ -499,6 +561,9 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
         cal_end,
         params.validation_fraction,
     )
+    sample = prediction_sample_mask(labeled)
+    for block_name in masks:
+        masks[block_name] = masks[block_name] & sample
     _require_block(labeled, masks["fit"], f"{name} fit")
     _require_block(labeled, masks["validation"], f"{name} validation")
     _require_block(labeled, masks["calibration"], f"{name} calibration")

@@ -17,6 +17,7 @@ from ml.swing_magnitude.evaluate import (
     evaluate_pivot_groups,
     print_pivot_group_report,
 )
+from ml.swing_events import prediction_sample_mask
 
 class QuantileModel:
     def __init__(self):
@@ -244,7 +245,8 @@ def train_quantile_target(
         (frame["event"] == 1)
         & (frame["event_direction"] == direction)
         & np.isfinite(frame[target])
-    ).to_numpy()
+        & prediction_sample_mask(frame)
+    )
 
     blocks = {
         name: frame.loc[mask & eligible]
