@@ -67,10 +67,12 @@ from ml.swing_classifier.hierarchical import (
     shape_label_index,
 )
 from ml.swing_classifier.hierarchical_evaluate import evaluate_hierarchical_block
+from ml.swing_classifier.direction_classifier import direction_family_label_index
 from ml.swing_classifier.relation_classifier import (
     relation_higher_label_index,
     relation_side_masks,
 )
+from ml.swing_classifier.hierarchical import hierarchical_probabilities_staged
 from ml.swing_classifier.threshold import decisions_with_event_threshold, select_event_threshold
 from ml.swing_classifier.features_contract import DEFAULT_FEATURE_COLUMNS
 from ml.swing_classifier.predict import FEATURE_COLUMNS, SWING_NAME, SWING_VERSION, SwingClassifier
@@ -92,6 +94,30 @@ LABEL_RULE = (
     "horizon with no named swing is no swing. Rows whose horizon runs past the last bar are dropped. "
     "A training row is kept only when its label end is strictly before the next block."
 )
+
+
+@dataclass(frozen=True)
+class WalkForwardSplitBounds:
+    """Calendar boundaries for walk-forward training (milliseconds, ``open_time_ms``)."""
+
+    train_start_ms: int
+    train_end_ms: int
+    cal_end_ms: int
+    test_start_ms: int
+    test_end_ms: int
+
+    def validate(self) -> None:
+        ordered = (
+            self.train_start_ms,
+            self.train_end_ms,
+            self.cal_end_ms,
+            self.test_start_ms,
+            self.test_end_ms,
+        )
+        if not all(isinstance(value, (int, np.integer)) for value in ordered):
+            raise SwingError("walk-forward split bounds must be integer milliseconds")
+        if not ordered[0] < ordered[1] <= ordered[2] <= ordered[3] < ordered[4]:
+            raise SwingError("walk-forward split bounds must satisfy train_start < train_end <= cal_end <= test_start < test_end")
 
 
 @dataclass(frozen=True)
@@ -122,10 +148,19 @@ class SwingParams:
     multi_scale_context: bool = False
     multi_horizon_event: bool = False
     multi_horizon_variant: str = "A"
+    multi_horizon_calibration: str = "monotonic"
+    multi_horizon_diagnostics: bool = False
+    multi_horizon_integration_report: bool = False
     hierarchical_variant: str = "legacy"
     event_head_class_weight: bool = True
+    direction_head_class_weight: bool = True
+    horizon_grid_scale: float = 1.0
+    staged_head_calibration: str = "none"
+    walk_forward_split: WalkForwardSplitBounds | None = None
 
     def validate(self) -> None:
+        if self.walk_forward_split is not None:
+            self.walk_forward_split.validate()
         if not self.scales or any(name not in SCALE_BY_NAME for name in self.scales):
             known = ", ".join(scale.name for scale in SCALES)
             raise SwingError(f"scales must be chosen from {known}")
@@ -162,10 +197,18 @@ class SwingParams:
             or self.max_refresh_bars < 1
         ):
             raise SwingError("max_refresh_bars must be a positive integer when set")
-        if self.hierarchical_variant not in ("legacy", "A", "B", "C"):
-            raise SwingError("hierarchical_variant must be legacy, A, B, or C")
+        if self.hierarchical_variant not in ("legacy", "A", "B", "C", "D"):
+            raise SwingError("hierarchical_variant must be legacy, A, B, C, or D")
         if self.multi_horizon_variant not in ("A", "B", "C"):
             raise SwingError("multi_horizon_variant must be A, B, or C")
+        if self.multi_horizon_calibration not in ("monotonic", "none", "platt", "isotonic", "hazard"):
+            raise SwingError("multi_horizon_calibration must be monotonic, none, platt, isotonic, or hazard")
+        if self.multi_horizon_calibration == "hazard" and self.multi_horizon_variant != "C":
+            raise SwingError("multi_horizon_calibration hazard requires multi_horizon_variant C")
+        if not np.isfinite(self.horizon_grid_scale) or self.horizon_grid_scale <= 0:
+            raise SwingError("horizon_grid_scale must be positive")
+        if self.staged_head_calibration not in ("none", "platt", "isotonic"):
+            raise SwingError("staged_head_calibration must be none, platt, or isotonic")
 
     def to_dict(self) -> dict:
         payload = asdict(self)
@@ -216,10 +259,23 @@ class SwingParams:
                 data[flag] = cls.__dataclass_fields__[flag].default
         if "multi_horizon_variant" not in data:
             data["multi_horizon_variant"] = "A"
+        if "multi_horizon_calibration" not in data:
+            data["multi_horizon_calibration"] = "monotonic"
+        if "multi_horizon_diagnostics" not in data:
+            data["multi_horizon_diagnostics"] = False
+        if "multi_horizon_integration_report" not in data:
+            data["multi_horizon_integration_report"] = False
         if "hierarchical_variant" not in data:
             data["hierarchical_variant"] = "legacy"
         if "event_head_class_weight" not in data:
             data["event_head_class_weight"] = True
+        if "direction_head_class_weight" not in data:
+            data["direction_head_class_weight"] = True
+        if "horizon_grid_scale" not in data:
+            data["horizon_grid_scale"] = 1.0
+        if "staged_head_calibration" not in data:
+            data["staged_head_calibration"] = "none"
+        data.pop("walk_forward_split", None)
         params = cls(**data)
         params.validate()
         return params
@@ -303,6 +359,7 @@ def train_swing_classifier(
     event_thresholds: dict[str, float] = {}
     hierarchical_temperatures: dict[str, float] = {}
     hierarchical_blend: dict[str, float] = {}
+    staged_head_calibrators: dict[str, dict] = {}
     multi_horizon_artifacts: dict[str, dict] = {}
     for name in swing_params.scales:
         runtime = scale_runtimes[name] if scale_runtimes is not None else None
@@ -335,6 +392,8 @@ def train_swing_classifier(
             event_iterations[name] = trained["event_iteration"]
             hierarchical_temperatures[name] = trained["hierarchical_temperature"]
             hierarchical_blend[name] = trained["hierarchical_blend"]
+            if trained.get("staged_head_calibrators"):
+                staged_head_calibrators[name] = trained["staged_head_calibrators"]
         if trained.get("event_threshold") is not None:
             event_thresholds[name] = float(trained["event_threshold"])
         if trained.get("multi_horizon"):
@@ -360,6 +419,7 @@ def train_swing_classifier(
         event_thresholds=event_thresholds,
         hierarchical_temperatures=hierarchical_temperatures,
         hierarchical_blend=hierarchical_blend,
+        staged_head_calibrators=staged_head_calibrators,
         feature_columns=feature_names,
         multi_horizon_artifacts=multi_horizon_artifacts,
     )
@@ -410,6 +470,9 @@ def train_swing_classifier(
         "multi_scale_context": swing_params.multi_scale_context,
         "multi_horizon_event": swing_params.multi_horizon_event,
         "multi_horizon_variant": swing_params.multi_horizon_variant,
+        "multi_horizon_calibration": swing_params.multi_horizon_calibration,
+        "multi_horizon_diagnostics": swing_params.multi_horizon_diagnostics,
+        "multi_horizon_integration_report": swing_params.multi_horizon_integration_report,
         "hierarchical": swing_params.hierarchical,
         "event_sampling": swing_params.event_sampling,
     }
@@ -730,7 +793,8 @@ def _train_scale(
     feature_names: tuple[str, ...],
 ) -> dict:
     count = len(frame)
-    train_end, cal_end, cap = _boundaries(count, params)
+    open_time_ms = frame["open_time_ms"].to_numpy(dtype=np.int64)
+    train_start, train_end, cal_end, test_end_bar, cap = _resolve_split_boundaries(open_time_ms, count, params)
     horizon, capped = coverage_horizon(
         frame["bar_index"].to_numpy(dtype=np.int64),
         clock.next_confirm,
@@ -760,6 +824,8 @@ def _train_scale(
         train_end,
         cal_end,
         params.validation_fraction,
+        train_start=train_start,
+        test_end_bar=test_end_bar if params.walk_forward_split is not None else None,
     )
     sample = prediction_sample_mask(labeled)
     for block_name in masks:
@@ -834,21 +900,23 @@ def _train_scale(
         event_positive_test = np.clip(hierarchical_payload["test_event_positive"], 0.0, 1.0)
         rel_higher_cal = hierarchical_payload.get("calibration_relation_higher")
         rel_higher_test = hierarchical_payload.get("test_relation_higher")
-        rel_y_cal = (y_calibration != CLASS_INDEX["no_swing"]).astype(np.int64)
-        rel_named_cal = y_calibration != CLASS_INDEX["no_swing"]
-        rel_higher_y_cal, rel_mask_cal = relation_higher_label_index(
-            labeled.loc[masks["calibration"], "label"].to_numpy(dtype=object)
-        )
         rel_higher_y_test, rel_mask_test = relation_higher_label_index(
+            labeled.loc[masks["test"], "label"].to_numpy(dtype=object)
+        )
+        direction_high_test = hierarchical_payload.get("test_direction_high")
+        direction_y_test, direction_mask_test = direction_family_label_index(
             labeled.loc[masks["test"], "label"].to_numpy(dtype=object)
         )
         hierarchical_payload["hierarchical_metrics"] = evaluate_hierarchical_block(
             y_test,
             final_test,
             event_proba_positive=event_positive_test,
-            relation_higher_prob=rel_higher_test,
-            relation_y_higher=rel_higher_y_test,
-            relation_mask=rel_mask_test,
+            relation_higher_prob=rel_higher_test if direction_high_test is None else None,
+            relation_y_higher=rel_higher_y_test if direction_high_test is None else None,
+            relation_mask=rel_mask_test if direction_high_test is None else None,
+            direction_high_prob=direction_high_test,
+            direction_y_high=direction_y_test,
+            direction_mask=direction_mask_test,
         )
     baseline = fit_transition_baseline(
         labeled.loc[masks["train"], "last_relation"].to_numpy(dtype=object),
@@ -923,8 +991,10 @@ def _train_scale(
             if blend_weight > 0
             else flat_calibration
         )
+        architecture = "staged_event_direction" if params.hierarchical_variant == "D" else "hierarchical"
         report["hierarchical"] = {
             "variant": params.hierarchical_variant,
+            "architecture": architecture,
             "blend_weight": blend_weight,
             "temperature": float(hierarchical_payload.get("hierarchical_temperature", 1.0)),
             "calibration_log_loss_flat": float(log_loss(y_calibration, flat_calibration)),
@@ -972,6 +1042,15 @@ def _train_scale(
             hierarchical_event_test=event_positive_test,
         )
         report["multi_horizon"] = multi_horizon_payload["report"]
+    from ml.swing_classifier.validation_metrics import attach_scale_validation_metrics
+
+    attach_scale_validation_metrics(
+        report,
+        y_index=y_test,
+        probabilities=final_test,
+        predicted=predicted,
+        test_frame=test_block,
+    )
     payload = {
         "booster": booster,
         "temperature": temperature,
@@ -996,6 +1075,11 @@ def _train_scale(
                 "event_threshold": event_threshold,
             }
         )
+        if hierarchical_payload.get("staged_architecture"):
+            payload["staged_head_calibrators"] = {
+                "event": hierarchical_payload.get("staged_event_calibrator"),
+                "direction": hierarchical_payload.get("staged_direction_calibrator"),
+            }
     elif event_threshold is not None:
         payload["event_threshold"] = event_threshold
     if multi_horizon_payload:
@@ -1014,6 +1098,14 @@ def _fit_hierarchical_heads(
     variant = params.hierarchical_variant
     if variant == "legacy":
         return _fit_hierarchical_legacy(labeled, masks, params, scale_name=scale_name, feature_names=feature_names)
+    if variant == "D":
+        return _fit_hierarchical_staged(
+            labeled,
+            masks,
+            params,
+            scale_name=scale_name,
+            feature_names=feature_names,
+        )
     if variant in ("B", "C"):
         return _fit_hierarchical_modern(
             labeled,
@@ -1024,6 +1116,129 @@ def _fit_hierarchical_heads(
             split_relations=variant == "C",
         )
     return {}
+
+
+def _fit_hierarchical_staged(
+    labeled: pd.DataFrame,
+    masks: dict[str, np.ndarray],
+    params: SwingParams,
+    *,
+    scale_name: str,
+    feature_names: tuple[str, ...],
+) -> dict:
+    labels = labeled["label"].to_numpy(dtype=object)
+    event_fit, _ = event_label_index(labels[masks["fit"]])
+    event_validation, _ = event_label_index(labels[masks["validation"]])
+    direction_fit, direction_fit_mask = direction_family_label_index(labels[masks["fit"]])
+    direction_validation, direction_validation_mask = direction_family_label_index(labels[masks["validation"]])
+    x_fit = _matrix(labeled.loc[masks["fit"]], feature_names)
+    x_validation = _matrix(labeled.loc[masks["validation"]], feature_names)
+    x_calibration = _matrix(labeled.loc[masks["calibration"]], feature_names)
+    x_test = _matrix(labeled.loc[masks["test"]], feature_names)
+    event_settings = default_event_params(scale_name, seed=params.seed)
+    event_rounds = int(event_settings.pop("_n_estimators", 800))
+    event_weights = (
+        class_weights(event_fit, n_class=2, cap=params.max_class_weight) if params.event_head_class_weight else None
+    )
+    event_booster = _fit_binary_booster_settings(
+        x_fit,
+        event_fit,
+        x_validation,
+        event_validation,
+        params,
+        event_weights,
+        feature_names=feature_names,
+        settings=event_settings,
+        n_estimators=event_rounds,
+    )
+    event_iteration = _best_iteration(event_booster, event_rounds)
+    event_train_mask_fit = labels[masks["fit"]] != "no_swing"
+    event_train_mask_validation = labels[masks["validation"]] != "no_swing"
+    direction_fit_mask = direction_fit_mask & event_train_mask_fit
+    direction_validation_mask = direction_validation_mask & event_train_mask_validation
+    if int(direction_fit_mask.sum()) < 30 or int(direction_validation_mask.sum()) < 10:
+        return {}
+    direction_weights = (
+        class_weights(direction_fit[direction_fit_mask], n_class=2, cap=params.max_class_weight)
+        if params.direction_head_class_weight
+        else None
+    )
+    direction_booster = _fit_binary_booster(
+        x_fit[direction_fit_mask],
+        direction_fit[direction_fit_mask],
+        x_validation[direction_validation_mask],
+        direction_validation[direction_validation_mask],
+        params,
+        direction_weights,
+        scale_name=scale_name,
+        feature_names=feature_names,
+    )
+    direction_iteration = _best_iteration(direction_booster, params.n_estimators)
+    calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    test_direction = labeled.loc[masks["test"], "last_direction"].to_numpy(dtype=np.float64)
+    from ml.swing_classifier.binary_calibration import calibrator_to_dict, fit_binary_calibrator
+
+    method = params.staged_head_calibration
+    event_calibrator = None
+    direction_calibrator = None
+    if method != "none":
+        raw_event_cal = np.clip(
+            np.asarray(event_booster.predict(x_calibration, num_iteration=event_iteration), dtype=np.float64),
+            0.0,
+            1.0,
+        )
+        event_y_cal = (labeled.loc[masks["calibration"], "label"].to_numpy(dtype=object) != "no_swing").astype(
+            np.int64
+        )
+        event_calibrator = fit_binary_calibrator(raw_event_cal, event_y_cal, method=method)
+        raw_dir_cal = np.clip(
+            np.asarray(direction_booster.predict(x_calibration, num_iteration=direction_iteration), dtype=np.float64),
+            0.0,
+            1.0,
+        )
+        dir_labels_cal = labeled.loc[masks["calibration"], "label"].to_numpy(dtype=object)
+        dir_y_cal, dir_mask_cal = direction_family_label_index(dir_labels_cal)
+        if dir_mask_cal.any():
+            direction_calibrator = fit_binary_calibrator(
+                raw_dir_cal[dir_mask_cal],
+                dir_y_cal[dir_mask_cal],
+                method=method,
+            )
+    calibration_probabilities, calibration_event_positive, calibration_direction_high = hierarchical_probabilities_staged(
+        event_booster,
+        event_iteration,
+        direction_booster,
+        direction_iteration,
+        x_calibration,
+        calibration_direction,
+        event_calibrator=event_calibrator,
+        direction_calibrator=direction_calibrator,
+    )
+    test_probabilities, test_event_positive, test_direction_high = hierarchical_probabilities_staged(
+        event_booster,
+        event_iteration,
+        direction_booster,
+        direction_iteration,
+        x_test,
+        test_direction,
+        event_calibrator=event_calibrator,
+        direction_calibrator=direction_calibrator,
+    )
+    return {
+        "event_booster": event_booster,
+        "shape_booster": direction_booster,
+        "event_iteration": event_iteration,
+        "shape_iteration": direction_iteration,
+        "calibration_probabilities": calibration_probabilities,
+        "test_probabilities": test_probabilities,
+        "calibration_event_positive": calibration_event_positive,
+        "test_event_positive": test_event_positive,
+        "calibration_direction_high": calibration_direction_high,
+        "test_direction_high": test_direction_high,
+        "staged_architecture": True,
+        "staged_event_calibrator": calibrator_to_dict(event_calibrator),
+        "staged_direction_calibrator": calibrator_to_dict(direction_calibrator),
+    }
 
 
 def _fit_hierarchical_legacy(
@@ -1292,6 +1507,43 @@ def _boundaries(count: int, params: SwingParams) -> tuple[int, int, int]:
     return train_end, cal_end, max(1, smallest // 2)
 
 
+def _walk_forward_bar_boundaries(
+    open_time_ms: np.ndarray,
+    count: int,
+    split: WalkForwardSplitBounds,
+) -> tuple[int, int, int, int, int]:
+    times = np.asarray(open_time_ms, dtype=np.int64)
+    train_start = int(np.searchsorted(times, split.train_start_ms, side="left"))
+    train_end = int(np.searchsorted(times, split.train_end_ms, side="left"))
+    cal_end = int(np.searchsorted(times, split.cal_end_ms, side="left"))
+    test_end = int(np.searchsorted(times, split.test_end_ms, side="left"))
+    if not 0 <= train_start < train_end <= cal_end <= test_end <= count:
+        raise SwingError(
+            "walk-forward calendar windows do not align with the candle series "
+            f"(train_start={train_start}, train_end={train_end}, cal_end={cal_end}, test_end={test_end}, count={count})"
+        )
+    smallest = min(train_end - train_start, cal_end - train_end, test_end - cal_end)
+    if smallest < 2:
+        raise SwingError("walk-forward blocks are too small after aligning to bars")
+    return train_start, train_end, cal_end, test_end, max(1, smallest // 2)
+
+
+def _resolve_split_boundaries(
+    open_time_ms: np.ndarray,
+    count: int,
+    params: SwingParams,
+) -> tuple[int, int, int, int, int]:
+    if params.walk_forward_split is None:
+        train_end, cal_end, cap = _boundaries(count, params)
+        return 0, train_end, cal_end, count, cap
+    train_start, train_end, cal_end, test_end, cap = _walk_forward_bar_boundaries(
+        open_time_ms,
+        count,
+        params.walk_forward_split,
+    )
+    return train_start, train_end, cal_end, test_end, cap
+
+
 def _block_masks(
     bar: np.ndarray,
     label: np.ndarray,
@@ -1299,11 +1551,15 @@ def _block_masks(
     train_end: int,
     cal_end: int,
     validation_fraction: float,
+    *,
+    train_start: int = 0,
+    test_end_bar: int | None = None,
 ) -> dict[str, np.ndarray]:
     labeled = np.asarray(label, dtype=object) != ""
-    train = labeled & (bar < train_end) & (label_end < train_end)
+    test_limit = int(test_end_bar) if test_end_bar is not None else np.iinfo(np.int64).max
+    train = labeled & (bar >= train_start) & (bar < train_end) & (label_end < train_end)
     calibration = labeled & (bar >= train_end) & (bar < cal_end) & (label_end < cal_end)
-    test = labeled & (bar >= cal_end)
+    test = labeled & (bar >= cal_end) & (bar < test_limit) & (label_end < test_limit)
     train_bars = np.sort(bar[train])
     if train_bars.size < 2:
         raise SwingError("the purged training prefix does not contain two labeled bars")

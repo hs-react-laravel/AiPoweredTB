@@ -6,7 +6,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ml.swing_classifier.calibrate import CLASS_INDEX, NAMED_RELATIONS
+from ml.swing_classifier.calibrate import CLASS_INDEX, CLASSES, NAMED_RELATIONS
+from ml.swing_classifier.staged_probability import (
+    FAMILY_HIGH,
+    FAMILY_LOW,
+    FAMILY_NO_SWING,
+    family_probabilities_from_five_class,
+)
 
 
 @dataclass(frozen=True)
@@ -18,6 +24,32 @@ class ConfidencePolicy:
 
 def named_event_probability(probabilities: dict[str, float]) -> float:
     return float(sum(float(probabilities.get(name, 0.0)) for name in NAMED_RELATIONS))
+
+
+def family_swing_probabilities(probabilities: dict[str, float]) -> dict[str, float]:
+    """HIGH / LOW / NO_SWING masses implied by the five-class distribution."""
+
+    row = np.array(
+        [[float(probabilities.get(name, 0.0)) for name in CLASSES]],
+        dtype=np.float64,
+    )
+    families = family_probabilities_from_five_class(row)
+    return {
+        FAMILY_HIGH: float(families[FAMILY_HIGH][0]),
+        FAMILY_LOW: float(families[FAMILY_LOW][0]),
+        FAMILY_NO_SWING: float(families[FAMILY_NO_SWING][0]),
+    }
+
+
+def conditional_direction_given_swing(probabilities: dict[str, float]) -> float | None:
+    """P(HIGH | swing) from HH/LH vs HL/LL named mass."""
+
+    p_high = float(probabilities.get("HH", 0.0) + probabilities.get("LH", 0.0))
+    p_low = float(probabilities.get("HL", 0.0) + probabilities.get("LL", 0.0))
+    directional = p_high + p_low
+    if directional <= 0:
+        return None
+    return p_high / directional
 
 
 def conditional_relation_probabilities(

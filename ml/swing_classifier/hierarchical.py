@@ -6,6 +6,7 @@ import lightgbm as lgb
 import numpy as np
 
 from ml.swing_classifier.calibrate import CLASS_INDEX, CLASSES, legal_mask
+from ml.swing_classifier.staged_probability import staged_legal_probabilities
 
 
 def event_label_index(label_names: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -170,3 +171,30 @@ def hierarchical_probabilities_v2(
         )
     combined = combine_probabilities(event_positive, higher, side)
     return legal_mask(combined, side), event_positive, higher
+
+
+def hierarchical_probabilities_staged(
+    event_booster: lgb.Booster,
+    event_iteration: int,
+    direction_booster: lgb.Booster,
+    direction_iteration: int,
+    matrix: np.ndarray,
+    direction: np.ndarray,
+    *,
+    event_calibrator=None,
+    direction_calibrator=None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Stage 1 swing event and stage 2 HIGH-vs-LOW family, merged into five classes."""
+
+    from ml.swing_classifier.binary_calibration import apply_binary_calibrator
+
+    event_positive = apply_binary_calibrator(
+        event_booster.predict(matrix, num_iteration=event_iteration),
+        event_calibrator,
+    )
+    high_given_swing = apply_binary_calibrator(
+        direction_booster.predict(matrix, num_iteration=direction_iteration),
+        direction_calibrator,
+    )
+    combined = staged_legal_probabilities(event_positive, high_given_swing, direction)
+    return combined, event_positive, high_given_swing

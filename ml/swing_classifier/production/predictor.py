@@ -14,7 +14,9 @@ from ml.swing_classifier.predict import SwingClassifier
 from ml.swing_classifier.production.confidence import (
     ConfidencePolicy,
     apply_confidence_policy,
+    conditional_direction_given_swing,
     conditional_relation_probabilities,
+    family_swing_probabilities,
     named_event_probability,
 )
 from ml.swing_classifier.production.config import RELEASE_VERSION, load_release_spec
@@ -117,6 +119,8 @@ def format_prediction_record(
         }
 
     p_event = named_event_probability(probabilities)
+    family_probs = family_swing_probabilities(probabilities)
+    p_high_given_swing = conditional_direction_given_swing(probabilities)
     conditional = conditional_relation_probabilities(probabilities)
     decision, status, confidence = apply_confidence_policy(probabilities, policy=policy)
     mh = scale_manifest.get("multi_horizon") or {"enabled": False}
@@ -138,7 +142,9 @@ def format_prediction_record(
         "architecture": architecture,
         "source_model": source,
         "probabilities": probabilities,
+        "family_probabilities": family_probs,
         "event_probability": p_event,
+        "direction_high_given_swing": p_high_given_swing,
         "conditional_probabilities": conditional,
         "multi_horizon": mh,
         "decision": decision,

@@ -33,7 +33,9 @@ def _scale_model_files(source: Path, scale: str, *, hierarchical: bool) -> list[
     names = [f"{scale}.txt"]
     if hierarchical:
         names.extend([f"{scale}_event.txt"])
-        if (source / f"{scale}_shape.txt").is_file():
+        if (source / f"{scale}_direction.txt").is_file():
+            names.append(f"{scale}_direction.txt")
+        elif (source / f"{scale}_shape.txt").is_file():
             names.append(f"{scale}_shape.txt")
         elif (source / f"{scale}_relation.txt").is_file():
             names.append(f"{scale}_relation.txt")

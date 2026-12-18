@@ -26,6 +26,7 @@ from ml.swing_classifier.hierarchical import (
     binary_two_column,
     blend_probabilities,
     combine_hierarchical,
+    hierarchical_probabilities_staged,
     hierarchical_probabilities_v2,
 )
 from ml.swing_events import attach_prediction_sampling, event_config_from_swing_params
@@ -64,6 +65,7 @@ class SwingClassifier:
         relation_high_iterations: dict[str, int] | None = None,
         relation_low_iterations: dict[str, int] | None = None,
         event_thresholds: dict[str, float] | None = None,
+        staged_head_calibrators: dict[str, dict] | None = None,
         feature_columns: tuple[str, ...] | None = None,
         multi_horizon_artifacts: dict[str, dict] | None = None,
     ) -> None:
@@ -89,6 +91,7 @@ class SwingClassifier:
         }
         self.relation_low_iterations = {name: int(value) for name, value in (relation_low_iterations or {}).items()}
         self.event_thresholds = {name: float(value) for name, value in (event_thresholds or {}).items()}
+        self.staged_head_calibrators = dict(staged_head_calibrators or {})
         self.multi_horizon_artifacts = dict(multi_horizon_artifacts or {})
         self.report: dict | None = None
 
@@ -138,7 +141,25 @@ class SwingClassifier:
                 shape_model = self.shape_boosters.get(name)
                 variant = getattr(self.swing_params, "hierarchical_variant", "legacy")
                 hierarchical_matrix = None
-                if event_model is not None and variant in ("B", "C") and blend_weight > 0:
+                if event_model is not None and variant == "D" and blend_weight > 0:
+                    direction_model = self.shape_boosters.get(name)
+                    if direction_model is not None:
+                        from ml.swing_classifier.binary_calibration import calibrator_from_dict
+
+                        cal = self.staged_head_calibrators.get(name) or {}
+                        raw_hier, _, _ = hierarchical_probabilities_staged(
+                            event_model,
+                            self.event_iterations[name],
+                            direction_model,
+                            self.shape_iterations.get(name) or 1,
+                            matrix[score],
+                            direction,
+                            event_calibrator=calibrator_from_dict(cal.get("event")),
+                            direction_calibrator=calibrator_from_dict(cal.get("direction")),
+                        )
+                        temperature = float(self.hierarchical_temperatures.get(name, 1.0))
+                        hierarchical_matrix = apply_temperature(raw_hier, temperature)
+                elif event_model is not None and variant in ("B", "C") and blend_weight > 0:
                     split_relations = variant == "C"
                     raw_hier, _, _ = hierarchical_probabilities_v2(
                         event_model,
@@ -204,10 +225,14 @@ class SwingClassifier:
             booster.save_model(str(path / f"{name}.txt"), num_iteration=self.iterations[name])
         for name, booster in self.event_boosters.items():
             booster.save_model(str(path / f"{name}_event.txt"), num_iteration=self.event_iterations[name])
+        variant = getattr(self.swing_params, "hierarchical_variant", "legacy")
         for name, booster in self.shape_boosters.items():
             iteration = self.shape_iterations[name]
-            booster.save_model(str(path / f"{name}_shape.txt"), num_iteration=iteration)
-            booster.save_model(str(path / f"{name}_relation.txt"), num_iteration=iteration)
+            if variant == "D":
+                booster.save_model(str(path / f"{name}_direction.txt"), num_iteration=iteration)
+            else:
+                booster.save_model(str(path / f"{name}_shape.txt"), num_iteration=iteration)
+                booster.save_model(str(path / f"{name}_relation.txt"), num_iteration=iteration)
         for name, booster in self.relation_high_boosters.items():
             booster.save_model(
                 str(path / f"{name}_relation_high.txt"),
@@ -239,6 +264,7 @@ class SwingClassifier:
             "relation_high_iterations": self.relation_high_iterations,
             "relation_low_iterations": self.relation_low_iterations,
             "event_thresholds": self.event_thresholds,
+            "staged_head_calibrators": self.staged_head_calibrators,
             "probability": "temperature-scaled class probability after the legal transition mask",
         }
         (path / "swing.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -292,9 +318,13 @@ class SwingClassifier:
         }
         for name in scales:
             event_path = path / f"{name}_event.txt"
+            direction_path = path / f"{name}_direction.txt"
             shape_path = path / f"{name}_shape.txt"
             relation_path = path / f"{name}_relation.txt"
-            relation_model_path = shape_path if shape_path.is_file() else relation_path
+            if direction_path.is_file():
+                relation_model_path = direction_path
+            else:
+                relation_model_path = shape_path if shape_path.is_file() else relation_path
             if event_path.is_file():
                 event_boosters[name] = lgb.Booster(model_file=str(event_path))
                 event_iterations[name] = int(payload.get("event_iterations", {}).get(name, 0)) or 1
@@ -327,6 +357,7 @@ class SwingClassifier:
             relation_high_iterations=relation_high_iterations,
             relation_low_iterations=relation_low_iterations,
             event_thresholds={name: float(value) for name, value in payload.get("event_thresholds", {}).items()},
+            staged_head_calibrators=dict(payload.get("staged_head_calibrators") or {}),
             feature_columns=saved_columns,
             multi_horizon_artifacts=_load_multi_horizon(path),
         )

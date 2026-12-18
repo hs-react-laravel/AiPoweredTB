@@ -11,11 +11,33 @@ import pandas as pd
 from ml.swing_classifier.event_classifier import default_event_params
 from ml.swing_classifier.multi_horizon.calibrate import apply_horizon_isotonic
 from ml.swing_classifier.multi_horizon.dataset import targets_for_horizons
-from ml.swing_classifier.multi_horizon.evaluate import evaluate_horizon_probabilities
+from ml.swing_classifier.multi_horizon.scoring import score_horizon_matrices
 
 
 def _matrix(frame: pd.DataFrame, feature_names: tuple[str, ...]) -> np.ndarray:
     return frame.loc[:, list(feature_names)].to_numpy(dtype=np.float64)
+
+
+def _predict_matrix(
+    frame: pd.DataFrame,
+    mask: np.ndarray,
+    horizons: tuple[int, ...],
+    *,
+    feature_names: tuple[str, ...],
+    boosters: dict[int, lgb.Booster],
+    iterations: dict[int, int],
+) -> np.ndarray:
+    x_block = _matrix(frame.loc[mask], feature_names)
+    n_rows = int(mask.sum())
+    raw = np.zeros((n_rows, len(horizons)), dtype=np.float64)
+    for index, horizon in enumerate(horizons):
+        booster = boosters[int(horizon)]
+        raw[:, index] = np.clip(
+            np.asarray(booster.predict(x_block, num_iteration=iterations[int(horizon)]), dtype=np.float64),
+            0.0,
+            1.0,
+        )
+    return raw
 
 
 def train_independent_horizons(
@@ -30,6 +52,8 @@ def train_independent_horizons(
     fit_booster,
     best_iteration,
     class_weights_fn,
+    use_class_weight: bool = True,
+    calibration_method: str = "monotonic",
 ) -> dict[str, Any]:
     """Fit one binary model per horizon; return boosters and test metrics."""
 
@@ -37,13 +61,11 @@ def train_independent_horizons(
     targets = targets_for_horizons(confirm_bars, horizons)
     boosters: dict[int, lgb.Booster] = {}
     iterations: dict[int, int] = {}
-    horizon_metrics_raw: list[dict] = []
-    test_raw_by_h: dict[int, np.ndarray] = {}
 
     for horizon in horizons:
         y_fit = targets[horizon][masks["fit"]]
         y_validation = targets[horizon][masks["validation"]]
-        weights = class_weights_fn(y_fit, n_class=2, cap=max_class_weight)
+        weights = class_weights_fn(y_fit, n_class=2, cap=max_class_weight) if use_class_weight else None
         settings = default_event_params(scale_name, seed=seed)
         rounds = int(settings.pop("_n_estimators", 800))
         booster = fit_booster(
@@ -60,46 +82,32 @@ def train_independent_horizons(
         boosters[int(horizon)] = booster
         iterations[int(horizon)] = iteration
 
-        x_test = _matrix(frame.loc[masks["test"]], feature_names)
-        raw = np.clip(
-            np.asarray(booster.predict(x_test, num_iteration=iteration), dtype=np.float64),
-            0.0,
-            1.0,
-        )
-        test_raw_by_h[int(horizon)] = raw
-        y_test = targets[horizon][masks["test"]]
-        horizon_metrics_raw.append(
-            {
-                "horizon": int(horizon),
-                **evaluate_horizon_probabilities(y_test, raw),
-            }
-        )
-
-    ordered = np.asarray(horizons, dtype=float)
-    raw_matrix = np.column_stack([test_raw_by_h[int(h)] for h in horizons])
-    corrected_matrix = apply_horizon_isotonic(ordered, raw_matrix, per_row=True)
-    horizon_metrics_calibrated: list[dict] = []
-    for index, horizon in enumerate(horizons):
-        y_test = targets[horizon][masks["test"]]
-        metrics = evaluate_horizon_probabilities(
-            y_test,
-            corrected_matrix[:, index],
-            horizons=ordered,
-            raw_probabilities=raw_matrix,
-        )
-        metrics["horizon"] = int(horizon)
-        metrics["calibrated"] = True
-        horizon_metrics_calibrated.append(metrics)
+    raw_test = _predict_matrix(
+        frame, masks["test"], horizons, feature_names=feature_names, boosters=boosters, iterations=iterations
+    )
+    raw_calibration = _predict_matrix(
+        frame,
+        masks["calibration"],
+        horizons,
+        feature_names=feature_names,
+        boosters=boosters,
+        iterations=iterations,
+    )
+    scored = score_horizon_matrices(
+        horizons,
+        targets,
+        masks,
+        raw_test_matrix=raw_test,
+        raw_calibration_matrix=raw_calibration,
+        calibration_method=calibration_method,
+    )
 
     return {
         "variant": "A",
         "horizons": list(horizons),
         "boosters": boosters,
         "iterations": iterations,
-        "horizon_metrics": horizon_metrics_raw,
-        "horizon_metrics_calibrated": horizon_metrics_calibrated,
-        "test_raw_matrix": raw_matrix,
-        "test_corrected_matrix": corrected_matrix,
+        **scored,
     }
 
 

@@ -15,7 +15,7 @@ from ml.swing_classifier.multi_horizon.dataset import (
     expand_shared_rows,
     targets_for_horizons,
 )
-from ml.swing_classifier.multi_horizon.evaluate import evaluate_horizon_probabilities
+from ml.swing_classifier.multi_horizon.scoring import score_horizon_matrices
 
 
 def _matrix(frame: pd.DataFrame, columns: tuple[str, ...]) -> np.ndarray:
@@ -35,6 +35,8 @@ def train_shared_horizon_classifier(
     fit_booster,
     best_iteration,
     class_weights_fn,
+    use_class_weight: bool = True,
+    calibration_method: str = "monotonic",
 ) -> dict[str, Any]:
     median_duration = float(np.median(frame.loc[masks["fit"], "confirm_bars"].to_numpy(dtype=np.float64)))
     columns = tuple(feature_names) + SHARED_HORIZON_FEATURE_COLUMNS
@@ -52,7 +54,8 @@ def train_shared_horizon_classifier(
 
     fit_frame, y_fit, groups_fit, w_fit = expand_block(masks["fit"])
     val_frame, y_val, _groups_val, _w_val = expand_block(masks["validation"])
-    weights = class_weights_fn(y_fit, n_class=2, cap=max_class_weight) * w_fit
+    base_weights = class_weights_fn(y_fit, n_class=2, cap=max_class_weight) if use_class_weight else np.ones_like(y_fit, dtype=np.float64)
+    weights = base_weights * w_fit
     settings = default_event_params(scale_name, seed=seed)
     rounds = int(settings.pop("_n_estimators", 800))
     booster = fit_booster(
@@ -68,46 +71,35 @@ def train_shared_horizon_classifier(
     iteration = best_iteration(booster, rounds)
 
     test_bars = frame.loc[masks["test"], "bar_index"].to_numpy(dtype=np.int64)
-    test_frame, _y_test_expanded, _groups_test, _w_test = expand_block(masks["test"])
-    x_test = _matrix(test_frame, columns)
-    raw = np.clip(np.asarray(booster.predict(x_test, num_iteration=iteration), dtype=np.float64), 0.0, 1.0)
+    targets = targets_for_horizons(frame["confirm_bars"].to_numpy(dtype=np.int64), horizons)
 
-    confirm_bars = frame.loc[masks["test"], "confirm_bars"].to_numpy(dtype=np.int64)
-    targets = targets_for_horizons(confirm_bars, horizons)
-    horizon_metrics: list[dict] = []
-    test_raw_by_h: dict[int, np.ndarray] = {}
-    for horizon in horizons:
-        pick = test_frame["horizon_bars"].to_numpy(dtype=np.float64) == float(horizon)
-        test_raw_by_h[int(horizon)] = raw[pick]
-        horizon_metrics.append(
-            {
-                "horizon": int(horizon),
-                **evaluate_horizon_probabilities(targets[int(horizon)], raw[pick]),
-            }
+    def _horizon_matrix(block_mask: np.ndarray) -> np.ndarray:
+        block_frame, _y, _groups, _w = expand_block(block_mask)
+        block_raw = np.clip(
+            np.asarray(booster.predict(_matrix(block_frame, columns), num_iteration=iteration), dtype=np.float64),
+            0.0,
+            1.0,
         )
+        n_rows = int(block_mask.sum())
+        n_horizons = len(horizons)
+        expected = n_rows * n_horizons
+        if block_raw.size != expected:
+            raise ValueError(
+                f"shared horizon predict length {block_raw.size} does not match "
+                f"{n_rows} rows x {n_horizons} horizons={expected}"
+            )
+        return block_raw.reshape(n_rows, n_horizons)
 
-    ordered = np.asarray(horizons, dtype=float)
-    n_test = int(masks["test"].sum())
-    raw_matrix = np.zeros((n_test, len(horizons)), dtype=np.float64)
-    for index, horizon in enumerate(horizons):
-        pick = test_frame["horizon_bars"].to_numpy(dtype=np.float64) == float(horizon)
-        raw_matrix[:, index] = raw[pick]
-    corrected_matrix = apply_horizon_isotonic(ordered, raw_matrix, per_row=True)
-
-    calibrated_metrics: list[dict] = []
-    for index, horizon in enumerate(horizons):
-        calibrated_metrics.append(
-            {
-                "horizon": int(horizon),
-                **evaluate_horizon_probabilities(
-                    targets[int(horizon)],
-                    corrected_matrix[:, index],
-                    horizons=ordered,
-                    raw_probabilities=raw_matrix,
-                ),
-                "calibrated": True,
-            }
-        )
+    raw_matrix = _horizon_matrix(masks["test"])
+    raw_calibration = _horizon_matrix(masks["calibration"])
+    scored = score_horizon_matrices(
+        horizons,
+        targets,
+        masks,
+        raw_test_matrix=raw_matrix,
+        raw_calibration_matrix=raw_calibration,
+        calibration_method=calibration_method,
+    )
 
     return {
         "variant": "B",
@@ -115,11 +107,8 @@ def train_shared_horizon_classifier(
         "booster": booster,
         "iteration": iteration,
         "feature_columns": list(columns),
-        "horizon_metrics": horizon_metrics,
-        "horizon_metrics_calibrated": calibrated_metrics,
-        "test_raw_matrix": raw_matrix,
-        "test_corrected_matrix": corrected_matrix,
         "test_bar_index": test_bars,
+        **scored,
     }
 
 

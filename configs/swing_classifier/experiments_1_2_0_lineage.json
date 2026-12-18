@@ -1,0 +1,56 @@
+{
+  "lineage": "1.2.0-research",
+  "title": "Proposed 1.2.0 architecture experiments (train independently)",
+  "experiment_ids": [
+    "1.2.0-A",
+    "1.2.0-B",
+    "1.2.0-C",
+    "1.2.0-D",
+    "1.2.0-E",
+    "1.2.0-F",
+    "1.2.0-G"
+  ],
+  "experiments": {
+    "1.2.0-A": {
+      "modification": "Separate event and direction classifiers (staged variant D, unweighted event head)",
+      "objective": "Establish hierarchical baseline"
+    },
+    "1.2.0-B": {
+      "modification": "Staged architecture with inverse-frequency event class weighting",
+      "objective": "Improve minority-class (no-swing) recall without abandoning staged combine"
+    },
+    "1.2.0-C": {
+      "modification": "Shorter label and multi-horizon grids (coverage_quantile + horizon_grid_scale)",
+      "objective": "Reduce prevalence saturation on long horizons"
+    },
+    "1.2.0-D": {
+      "modification": "Platt calibration on staged heads plus Platt multi-horizon events",
+      "objective": "Improve log loss and probability skill"
+    },
+    "1.2.0-E": {
+      "modification": "Discrete-time survival (hazard) multi-horizon event head",
+      "objective": "Estimate time until next swing"
+    },
+    "1.2.0-F": {
+      "modification": "Regime detector probability features enabled",
+      "objective": "Improve event discrimination by market regime"
+    },
+    "1.2.0-G": {
+      "modification": "Combined staged weighting, shorter horizons, isotonic MH + staged calibration",
+      "objective": "Final integrated candidate after A–F learnings"
+    }
+  },
+  "validation_targets": {
+    "skill": {"micro": 0.30, "intermediate": 0.33, "major": 0.15},
+    "balanced_accuracy": {"micro": 0.70, "intermediate": 0.70, "major": 0.65},
+    "no_swing_recall_min": 0.25,
+    "no_swing_precision_min": 0.15,
+    "no_swing_f1_min": 0.10,
+    "max_predicted_no_swing_rate": 0.40,
+    "ece_max": 0.12,
+    "retained_horizon_count": 2,
+    "event_skill_positive_at_retained_horizons": true,
+    "pr_auc_above_prevalence_baseline": true,
+    "walk_forward_min_positive_skill_fold_share": 0.6
+  }
+}

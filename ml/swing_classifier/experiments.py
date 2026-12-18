@@ -26,6 +26,10 @@ from ml.swing_classifier.features_contract import assert_experiment_ready
 from ml.swing_classifier.train import SwingParams, recent_candles, train_swing_classifier
 
 _DEFAULT_MANIFEST = Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "experiments.json"
+_LINEAGE_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "experiments_1_2_0_lineage.json"
+)
+_USE_MANIFEST_REGIME = object()
 
 _SWING_PARAM_KEYS = frozenset(
     {
@@ -37,8 +41,14 @@ _SWING_PARAM_KEYS = frozenset(
         "multi_scale_context",
         "multi_horizon_event",
         "multi_horizon_variant",
+        "multi_horizon_calibration",
+        "multi_horizon_diagnostics",
+        "multi_horizon_integration_report",
         "hierarchical_variant",
         "event_head_class_weight",
+        "direction_head_class_weight",
+        "horizon_grid_scale",
+        "staged_head_calibration",
         "retracement_threshold",
         "max_refresh_bars",
         "regime_path",
@@ -94,12 +104,32 @@ def experiment_spec(experiment_id: str, manifest: dict[str, Any] | None = None) 
     return spec
 
 
+def load_lineage_manifest(path: Path | None = None) -> dict[str, Any]:
+    location = path or _LINEAGE_MANIFEST
+    if not location.is_file():
+        raise SwingError(f"lineage manifest not found: {location}")
+    return json.loads(location.read_text(encoding="utf-8"))
+
+
+def lineage_experiment_ids(manifest: dict[str, Any] | None = None) -> tuple[str, ...]:
+    data = manifest or load_lineage_manifest()
+    return tuple(str(value) for value in data.get("experiment_ids") or ())
+
+
+def lineage_spec(experiment_id: str, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
+    data = manifest or load_lineage_manifest()
+    block = (data.get("experiments") or {}).get(experiment_id)
+    if not block:
+        raise SwingError(f"no 1.2.0 lineage entry for {experiment_id!r}")
+    return dict(block)
+
+
 def swing_params_for_experiment(
     experiment_id: str,
     *,
     base: SwingParams | None = None,
     manifest: dict[str, Any] | None = None,
-    regime_path: str | None = None,
+    regime_path: Any = _USE_MANIFEST_REGIME,
 ) -> tuple[SwingParams, int | None]:
     """Build ``SwingParams`` and optional ``training_days`` for one roadmap version."""
 
@@ -112,7 +142,7 @@ def swing_params_for_experiment(
     for key in _SWING_PARAM_KEYS:
         if key in spec:
             overrides[key] = spec[key]
-    if regime_path is not None:
+    if regime_path is not _USE_MANIFEST_REGIME:
         overrides["regime_path"] = regime_path
     merged = params.to_dict()
     merged.update(overrides)
@@ -131,7 +161,7 @@ def train_experiment(
     *,
     symbol: str | None = None,
     timeframe: str | None = None,
-    regime_path: str | None = "models/regime_detector",
+    regime_path: Any = _USE_MANIFEST_REGIME,
     manifest: dict[str, Any] | None = None,
     swing_params: SwingParams | None = None,
     training_days: int | None = None,
@@ -162,6 +192,15 @@ def train_experiment(
         "manifest": str(manifest_path()),
         "swing_params": params.to_dict(),
     }
+    if experiment_id in lineage_experiment_ids():
+        from ml.swing_classifier.research_gate import evaluate_research_gate
+
+        lineage = load_lineage_manifest()
+        classifier.report["lineage"] = {
+            "id": experiment_id,
+            **lineage_spec(experiment_id, lineage),
+        }
+        classifier.report["research_gate"] = evaluate_research_gate(classifier.report, lineage=lineage)
     return classifier
 
 
@@ -194,7 +233,7 @@ def compare_reports(*directories: str | Path) -> str:
     rows.append("-" * len(header))
     horizon_header = (
         f"{'experiment':<10} {'scale':<14} {'horizon':>7} "
-        f"{'event_loss':>11} {'event_skill':>11} {'no_sw_auc':>10}"
+        f"{'event_loss':>11} {'event_skill':>11} {'prevalence':>10} {'pr_auc':>10}"
     )
     horizon_rows: list[str] = []
     for directory in directories:
@@ -219,6 +258,7 @@ def compare_reports(*directories: str | Path) -> str:
                     f"{exp_id:<10} {name:<14} {int(block.get('horizon', 0)):>7} "
                     f"{block.get('log_loss', float('nan')):>11.4f} "
                     f"{block.get('skill', float('nan')):>11.4f} "
+                    f"{block.get('event_prevalence', float('nan')):>10.4f} "
                     f"{block.get('pr_auc', block.get('no_sw_pr_auc', float('nan'))):>10.4f}"
                 )
     body = "\n".join(rows)
@@ -246,6 +286,22 @@ def list_experiments(manifest: dict[str, Any] | None = None) -> str:
             flags.append("multi-scale")
         if spec.get("multi_horizon_event"):
             flags.append("multi-horizon")
+        if spec.get("multi_horizon_calibration") and spec.get("multi_horizon_calibration") != "monotonic":
+            flags.append(f"mh-cal={spec.get('multi_horizon_calibration')}")
+        if spec.get("multi_horizon_diagnostics"):
+            flags.append("mh-diags")
+        if spec.get("event_head_class_weight") is False:
+            flags.append("unweighted-event")
+        if spec.get("multi_horizon_integration_report"):
+            flags.append("mh-integrate")
+        if spec.get("hierarchical_variant") == "D":
+            flags.append("staged")
+        if spec.get("horizon_grid_scale") not in (None, 1.0, 1):
+            flags.append(f"h-grid×{spec.get('horizon_grid_scale')}")
+        if spec.get("staged_head_calibration") not in (None, "none"):
+            flags.append(f"staged-cal={spec.get('staged_head_calibration')}")
+        if spec.get("regime_path") is None:
+            flags.append("no-regime")
         flag_s = ", ".join(flags) if flags else "baseline structure only"
         lines.append(f"  {exp_id}  [{days_s}; {flag_s}]  {spec.get('title', '')}")
     return "\n".join(lines)
@@ -263,18 +319,84 @@ def _train_cli(args: argparse.Namespace) -> None:
     if candles.empty:
         raise SwingError(f"no candles stored for {args.symbol} {args.timeframe}")
 
-    classifier = train_experiment(
-        experiment_id,
-        candles,
-        symbol=args.symbol,
-        timeframe=args.timeframe,
-        regime_path=args.regime,
-        training_days=args.days,
-    )
+    train_kwargs: dict[str, Any] = {
+        "symbol": args.symbol,
+        "timeframe": args.timeframe,
+        "training_days": args.days,
+    }
+    if args.regime is not None:
+        train_kwargs["regime_path"] = args.regime
+    classifier = train_experiment(experiment_id, candles, **train_kwargs)
     out = Path(args.output) if args.output else default_output_dir(experiment_id)
     path = classifier.save(out)
     print(summarize_gate(classifier.report))
+    if classifier.report.get("research_gate"):
+        from ml.swing_classifier.research_gate import summarize_research_gate
+
+        print(summarize_research_gate(classifier.report["research_gate"]))
     print(f"saved {path}")
+
+
+def _batch_train_cli(args: argparse.Namespace) -> None:
+    from feature_store import FeatureStore
+
+    ids = lineage_experiment_ids() if args.lineage == "1.2.0" else tuple(args.experiments or ())
+    if not ids:
+        raise SwingError("no experiments selected for batch train")
+
+    store = FeatureStore(args.root)
+    candles = store.read(args.exchange, args.market, args.symbol, args.timeframe)
+    if candles.empty:
+        raise SwingError(f"no candles stored for {args.symbol} {args.timeframe}")
+
+    for experiment_id in ids:
+        if args.skip_existing:
+            out = Path(args.output) if args.output else default_output_dir(experiment_id)
+            if (out / "swing_report.json").is_file():
+                print(f"skip {experiment_id} (existing report at {out})")
+                continue
+        train_kwargs: dict[str, Any] = {
+            "symbol": args.symbol,
+            "timeframe": args.timeframe,
+            "training_days": args.days,
+        }
+        if args.regime is not None:
+            train_kwargs["regime_path"] = args.regime
+        classifier = train_experiment(experiment_id, candles, **train_kwargs)
+        out = Path(args.output) if args.output else default_output_dir(experiment_id)
+        path = classifier.save(out)
+        print(f"{experiment_id}: saved {path} | skill gate {'PASS' if classifier.report['gate']['passed'] else 'FAIL'}")
+
+
+def _research_gate_cli(args: argparse.Namespace) -> None:
+    from ml.swing_classifier.research_gate import (
+        evaluate_research_gate,
+        evaluate_walk_forward_research_gate,
+        summarize_research_gate,
+    )
+
+    path = Path(args.directory)
+    if path.name.endswith(".json") or (path.is_file() and path.suffix == ".json"):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if "candidates" in payload:
+            result = evaluate_walk_forward_research_gate(payload)
+        else:
+            result = evaluate_research_gate(payload)
+    else:
+        report = load_evaluation_report(path)
+        result = report.get("research_gate") or evaluate_research_gate(report)
+    print(summarize_research_gate(result))
+
+
+def _compare_lineage_cli(args: argparse.Namespace) -> None:
+    root = output_root()
+    directories = [root / exp_id for exp_id in lineage_experiment_ids()]
+    missing = [path for path in directories if not (path / "swing_report.json").is_file()]
+    if missing and not args.allow_missing:
+        names = ", ".join(path.name for path in missing)
+        raise SwingError(f"missing saved runs for: {names} (train first or pass --allow-missing)")
+    present = [path for path in directories if (path / "swing_report.json").is_file()]
+    print(compare_reports(*present))
 
 
 def _show_cli(args: argparse.Namespace) -> None:
@@ -283,6 +405,10 @@ def _show_cli(args: argparse.Namespace) -> None:
         print(render_report(report))
     else:
         print(summarize_gate(report))
+        if report.get("research_gate"):
+            from ml.swing_classifier.research_gate import summarize_research_gate
+
+            print(summarize_research_gate(report["research_gate"]))
         series = report.get("series") or {}
         print(
             f"bars={series.get('rows')} "
@@ -304,7 +430,11 @@ def main(argv: list[str] | None = None) -> None:
     train_parser.add_argument("--symbol", default="BTCUSDT")
     train_parser.add_argument("--timeframe", default="15m")
     train_parser.add_argument("--root", default=None)
-    train_parser.add_argument("--regime", default="models/regime_detector")
+    train_parser.add_argument(
+        "--regime",
+        default=None,
+        help="Override regime detector path from the experiment manifest (omit to use manifest defaults)",
+    )
     train_parser.add_argument(
         "--days",
         type=int,
@@ -323,6 +453,28 @@ def main(argv: list[str] | None = None) -> None:
     compare_parser.add_argument("directories", nargs="+", help="Experiment output directories")
     compare_parser.set_defaults(command="compare")
 
+    batch_parser = sub.add_parser("batch-train", help="Train each experiment in the 1.2.0 research lineage")
+    batch_parser.add_argument("--lineage", default="1.2.0", help="Lineage key (default trains 1.2.0-A … G)")
+    batch_parser.add_argument("--experiments", nargs="*", default=None, help="Optional explicit experiment ids")
+    batch_parser.add_argument("--skip-existing", action="store_true", help="Skip ids with swing_report.json")
+    batch_parser.add_argument("--exchange", default="binance")
+    batch_parser.add_argument("--market", default="usdm")
+    batch_parser.add_argument("--symbol", default="BTCUSDT")
+    batch_parser.add_argument("--timeframe", default="15m")
+    batch_parser.add_argument("--root", default=None)
+    batch_parser.add_argument("--regime", default=None)
+    batch_parser.add_argument("--days", type=int, default=None)
+    batch_parser.add_argument("--output", default=None)
+    batch_parser.set_defaults(command="batch-train")
+
+    gate_parser = sub.add_parser("research-gate", help="Evaluate a saved run against 1.2.0 research targets")
+    gate_parser.add_argument("directory", help="Experiment output directory")
+    gate_parser.set_defaults(command="research-gate")
+
+    lineage_compare = sub.add_parser("compare-lineage", help="Compare all saved 1.2.0-A…G runs under experiments/")
+    lineage_compare.add_argument("--allow-missing", action="store_true")
+    lineage_compare.set_defaults(command="compare-lineage")
+
     args = parser.parse_args(argv)
     if args.command == "list":
         print(list_experiments())
@@ -332,6 +484,12 @@ def main(argv: list[str] | None = None) -> None:
         _show_cli(args)
     elif args.command == "compare":
         print(compare_reports(*args.directories))
+    elif args.command == "batch-train":
+        _batch_train_cli(args)
+    elif args.command == "research-gate":
+        _research_gate_cli(args)
+    elif args.command == "compare-lineage":
+        _compare_lineage_cli(args)
 
 
 if __name__ == "__main__":

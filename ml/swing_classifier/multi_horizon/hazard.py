@@ -9,6 +9,11 @@ import numpy as np
 import pandas as pd
 
 from ml.swing_classifier.event_classifier import default_event_params
+from ml.swing_classifier.multi_horizon.calibrate import (
+    calibrated_hazard_distribution,
+    fit_hazard_platt_calibrator,
+    hazard_accumulation_max_error,
+)
 from ml.swing_classifier.multi_horizon.distribution import cumulative_at_horizons, hazard_to_distribution
 from ml.swing_classifier.multi_horizon.evaluate import evaluate_horizon_probabilities
 from ml.swing_classifier.multi_horizon.labels import build_horizon_target, survival_observations
@@ -73,6 +78,8 @@ def train_hazard_classifier(
     fit_booster,
     best_iteration,
     class_weights_fn,
+    use_class_weight: bool = True,
+    calibration_method: str = "monotonic",
 ) -> dict[str, Any]:
     max_horizon = max(int(value) for value in horizons)
     columns = tuple(feature_names) + TIME_FEATURE_COLUMNS
@@ -82,7 +89,7 @@ def train_hazard_classifier(
     )
     settings = default_event_params(scale_name, seed=seed)
     rounds = int(settings.pop("_n_estimators", 800))
-    weights = class_weights_fn(y_fit, n_class=2, cap=max_class_weight)
+    weights = class_weights_fn(y_fit, n_class=2, cap=max_class_weight) if use_class_weight else None
     booster = fit_booster(
         fit_frame.loc[:, list(columns)].to_numpy(dtype=np.float64),
         y_fit,
@@ -95,24 +102,52 @@ def train_hazard_classifier(
     )
     iteration = best_iteration(booster, rounds)
 
-    test_subset = frame.loc[masks["test"]].reset_index(drop=True)
-    n_test = len(test_subset)
-    step_cumulative = np.zeros((n_test, max_horizon), dtype=np.float64)
-    for row in range(n_test):
-        static = pd.concat([test_subset.iloc[[row]]] * max_horizon, ignore_index=True)
-        static = pd.concat(
-            [static.reset_index(drop=True), make_time_features(np.arange(1, max_horizon + 1), max_horizon)],
-            axis=1,
+    hazard_calibrator = None
+    if calibration_method == "hazard":
+        cal_fit, y_cal_fit = build_hazard_dataset(
+            frame, masks["calibration"], feature_names=feature_names, max_horizon=max_horizon
         )
-        hazard = np.clip(
+        cal_hazard = np.clip(
             np.asarray(
-                booster.predict(static.loc[:, list(columns)].to_numpy(dtype=np.float64), num_iteration=iteration),
+                booster.predict(cal_fit.loc[:, list(columns)].to_numpy(dtype=np.float64), num_iteration=iteration),
                 dtype=np.float64,
             ),
             0.0,
             1.0,
         )
-        step_cumulative[row] = hazard_to_distribution(hazard)["cumulative"]
+        hazard_calibrator = fit_hazard_platt_calibrator(cal_hazard, y_cal_fit)
+
+    def _row_cumulative(subset: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        n_rows = len(subset)
+        cumulative = np.zeros((n_rows, max_horizon), dtype=np.float64)
+        accumulation_error = np.zeros(n_rows, dtype=np.float64)
+        for row in range(n_rows):
+            static = pd.concat([subset.iloc[[row]]] * max_horizon, ignore_index=True)
+            static = pd.concat(
+                [static.reset_index(drop=True), make_time_features(np.arange(1, max_horizon + 1), max_horizon)],
+                axis=1,
+            )
+            hazard = np.clip(
+                np.asarray(
+                    booster.predict(static.loc[:, list(columns)].to_numpy(dtype=np.float64), num_iteration=iteration),
+                    dtype=np.float64,
+                ),
+                0.0,
+                1.0,
+            )
+            if hazard_calibrator is not None:
+                dist = calibrated_hazard_distribution(hazard, hazard_calibrator)
+            else:
+                dist = hazard_to_distribution(hazard)
+            cumulative[row] = dist["cumulative"]
+            accumulation_error[row] = hazard_accumulation_max_error(
+                hazard if hazard_calibrator is None else np.clip(hazard_calibrator.transform(hazard), 0.0, 1.0)
+            )
+        return cumulative, accumulation_error
+
+    test_subset = frame.loc[masks["test"]].reset_index(drop=True)
+    n_test = len(test_subset)
+    step_cumulative, accumulation_error = _row_cumulative(test_subset)
     horizon_axis = np.asarray(horizons, dtype=int)
     event_by_horizon = np.stack(
         [cumulative_at_horizons(step_cumulative[row], horizon_axis) for row in range(n_test)],
@@ -124,9 +159,12 @@ def train_hazard_classifier(
     for index, horizon in enumerate(horizons):
         y_true = build_horizon_target(confirm_bars, horizon)
         prob = event_by_horizon[:, index]
-        metrics.append({"horizon": int(horizon), **evaluate_horizon_probabilities(y_true, prob), "calibrated": True})
+        row = {"horizon": int(horizon), **evaluate_horizon_probabilities(y_true, prob), "calibrated": True}
+        if calibration_method == "hazard":
+            row["calibration_method"] = "hazard"
+        metrics.append(row)
 
-    return {
+    payload: dict[str, Any] = {
         "variant": "C",
         "horizons": list(horizons),
         "booster": booster,
@@ -136,3 +174,12 @@ def train_hazard_classifier(
         "horizon_metrics_calibrated": metrics,
         "test_corrected_matrix": event_by_horizon,
     }
+    if accumulation_error.size:
+        payload["hazard_accumulation_max_error"] = float(np.max(accumulation_error))
+        payload["hazard_accumulation_mean_error"] = float(np.mean(accumulation_error))
+    if hazard_calibrator is not None:
+        payload["hazard_calibrator"] = {
+            "coef": hazard_calibrator.coef,
+            "intercept": hazard_calibrator.intercept,
+        }
+    return payload

@@ -248,6 +248,34 @@ def render_report(report: dict) -> str:
         )
     verdict = "passes" if gate["passed"] else "does not pass"
     lines.extend(["", f"The gate {verdict}.", ""])
+    research = report.get("research_gate")
+    if research:
+        lines.extend(
+            [
+                "## Research validation gate (1.2.0 targets)",
+                "",
+                (
+                    "Initial research acceptance thresholds from "
+                    "`configs/swing_classifier/experiments_1_2_0_lineage.json`. "
+                    "No-swing improvements must meet precision and predicted-rate limits, not recall alone."
+                ),
+                "",
+                f"Overall: **{'PASS' if research.get('passed') else 'FAIL'}** "
+                f"({sum(1 for row in research.get('checks') or [] if row.get('passed'))}/"
+                f"{len(research.get('checks') or [])} checks).",
+                "",
+                "| scale | group | metric | value | target | ok |",
+                "| --- | --- | --- | ---: | ---: | --- |",
+            ]
+        )
+        for row in research.get("checks") or []:
+            value = row.get("value")
+            value_s = _fmt(value) if value is not None else "n/a"
+            lines.append(
+                f"| {row.get('scale')} | {row.get('group')} | {row.get('metric')} | {value_s} | "
+                f"{_fmt(row.get('target'))} | {'yes' if row.get('passed') else 'no'} |"
+            )
+        lines.append("")
     example = report.get("example")
     if example:
         lines.extend(
@@ -375,6 +403,32 @@ def _scale_section(scale: dict) -> list[str]:
     )
     for name, row in zip(CLASSES, holdout["confusion"]):
         lines.append("| " + DISPLAY_NAMES[name] + " | " + " | ".join(str(value) for value in row) + " |")
+    vm = scale.get("validation_metrics") or {}
+    if vm:
+        lines.extend(["", "### Extended validation metrics", ""])
+        combined_vm = vm.get("combined") or {}
+        if combined_vm:
+            lines.append(
+                f"- No-swing actual rate {_pct(combined_vm.get('actual_no_swing_rate'))}, "
+                f"predicted {_pct(combined_vm.get('predicted_no_swing_rate'))}, "
+                f"ECE {_fmt(combined_vm.get('ece'))}."
+            )
+        abstain = vm.get("confidence_abstention") or {}
+        if abstain:
+            lines.append(
+                f"- Confidence policy coverage: swing {_pct(abstain.get('coverage_swing'))}, "
+                f"no_swing {_pct(abstain.get('coverage_no_swing'))}, "
+                f"uncertain {_pct(abstain.get('coverage_uncertain'))}."
+            )
+        regimes = vm.get("regime_breakdown") or {}
+        if regimes:
+            lines.extend(["", "| regime | rows | bal acc | no-swing recall | no-swing precision |", "| --- | ---: | ---: | ---: | ---: |"])
+            for regime, row in sorted(regimes.items()):
+                lines.append(
+                    f"| {regime} | {row.get('rows')} | {_fmt(row.get('balanced_accuracy'))} | "
+                    f"{_fmt(row.get('no_swing_recall'))} | {_fmt(row.get('no_swing_precision'))} |"
+                )
+            lines.append("")
     lines.extend(
         [
             "",
