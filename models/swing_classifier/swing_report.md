@@ -1,6 +1,6 @@
 # Next swing classification
 
-Swing classifier 1.1.0 on feature spec 1.0.0.
+Swing classifier 1.2.0 on feature spec 1.0.0.
 
 ## Label
 
@@ -37,58 +37,58 @@ Training swing-to-swing counts. Rows are the previous named relation and columns
 
 ### Calibration
 
-Temperature 1.1181 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
+Temperature 1.1781 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
 
 | | log loss | brier | ECE |
 | --- | ---: | ---: | ---: |
-| raw | 0.6907 | 0.3946 | 0.0278 |
-| temperature | 0.6894 | 0.3938 | 0.0152 |
-| temperature and mask | 0.6859 | 0.3937 | 0.0131 |
+| raw | 0.6808 | 0.3900 | 0.0396 |
+| temperature | 0.6754 | 0.3874 | 0.0120 |
+| temperature and mask | 0.6713 | 0.3874 | 0.0129 |
 
 ### Test
 
-Accuracy 0.7238, balanced accuracy 0.6465, macro F1 0.6268.
-Log loss 0.6859 against the transition baseline 0.8989. Skill 0.2369.
+Accuracy 0.7210, balanced accuracy 0.6425, macro F1 0.6186.
+Log loss 0.6713 against the transition baseline 0.8989. Skill 0.2531.
 
 | class | precision | recall | f1 | support |
 | --- | ---: | ---: | ---: | ---: |
-| HH | 0.8160 | 0.7545 | 0.7841 | 717 |
-| HL | 0.6771 | 0.8102 | 0.7377 | 590 |
-| LH | 0.6737 | 0.8259 | 0.7421 | 580 |
-| LL | 0.7819 | 0.7887 | 0.7853 | 691 |
-| No swing | 0.2154 | 0.0530 | 0.0851 | 264 |
+| HH | 0.8232 | 0.7531 | 0.7866 | 717 |
+| HL | 0.6580 | 0.8186 | 0.7296 | 590 |
+| LH | 0.6608 | 0.8397 | 0.7396 | 580 |
+| LL | 0.7910 | 0.7670 | 0.7788 | 691 |
+| No swing | 0.2000 | 0.0341 | 0.0583 | 264 |
 
 Confusion matrix, rows are the label and columns are the prediction:
 
 | | HH | HL | LH | LL | No swing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| HH | 541 | 0 | 153 | 0 | 23 |
-| HL | 0 | 478 | 0 | 107 | 5 |
-| LH | 81 | 0 | 479 | 0 | 20 |
-| LL | 0 | 143 | 0 | 545 | 3 |
-| No swing | 41 | 85 | 79 | 45 | 14 |
+| HH | 540 | 0 | 167 | 0 | 10 |
+| HL | 0 | 483 | 0 | 99 | 8 |
+| LH | 76 | 0 | 487 | 0 | 17 |
+| LL | 0 | 160 | 0 | 530 | 1 |
+| No swing | 40 | 91 | 83 | 41 | 9 |
 
 | model | log loss | brier | accuracy | balanced accuracy | macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| classifier | 0.6859 | 0.3937 | 0.7238 | 0.6465 | 0.6268 |
+| classifier | 0.6713 | 0.3874 | 0.7210 | 0.6425 | 0.6186 |
 | transition baseline | 0.8989 | 0.5445 | 0.5823 | 0.5127 | 0.4870 |
 
 Share of split gain:
 
 | feature | gain share |
 | --- | ---: |
-| last_direction | 0.336 |
-| leg_atr | 0.120 |
-| support_dist | 0.055 |
-| resistance_dist | 0.051 |
-| volume_ratio_z | 0.032 |
-| leg_atr_roll_z | 0.029 |
-| atr_pct_z | 0.022 |
-| spread_z | 0.021 |
-| realized_vol_z | 0.019 |
-| support_dist_z | 0.019 |
-| p_bear_trending | 0.019 |
-| ema_dist_z | 0.018 |
+| last_direction | 0.339 |
+| distance_to_same_side_pivot | 0.202 |
+| volume_ratio_z | 0.022 |
+| active_leg_vs_previous | 0.022 |
+| active_reversal_ratio | 0.018 |
+| spread_z | 0.017 |
+| leg_atr_roll_z | 0.017 |
+| atr_pct_z | 0.017 |
+| p_bear_trending | 0.016 |
+| realized_vol_z | 0.015 |
+| support_dist_z | 0.015 |
+| resistance_dist | 0.014 |
 
 ## intermediate
 
@@ -114,58 +114,58 @@ Training swing-to-swing counts. Rows are the previous named relation and columns
 
 ### Calibration
 
-Temperature 1.0379 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
+Temperature 1.1518 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
 
 | | log loss | brier | ECE |
 | --- | ---: | ---: | ---: |
-| raw | 0.6708 | 0.3749 | 0.0482 |
-| temperature | 0.6745 | 0.3761 | 0.0542 |
-| temperature and mask | 0.6588 | 0.3753 | 0.0452 |
+| raw | 0.6364 | 0.3600 | 0.0499 |
+| temperature | 0.6480 | 0.3627 | 0.0663 |
+| temperature and mask | 0.6309 | 0.3618 | 0.0551 |
 
 ### Test
 
-Accuracy 0.7477, balanced accuracy 0.6808, macro F1 0.6681.
-Log loss 0.6588 against the transition baseline 0.8945. Skill 0.2635.
+Accuracy 0.7599, balanced accuracy 0.6830, macro F1 0.6670.
+Log loss 0.6309 against the transition baseline 0.8945. Skill 0.2948.
 
 | class | precision | recall | f1 | support |
 | --- | ---: | ---: | ---: | ---: |
-| HH | 0.7589 | 0.7868 | 0.7726 | 136 |
-| HL | 0.6913 | 0.8729 | 0.7715 | 118 |
-| LH | 0.7160 | 0.8013 | 0.7562 | 151 |
-| LL | 0.8588 | 0.8000 | 0.8283 | 190 |
-| No swing | 0.4091 | 0.1429 | 0.2118 | 63 |
+| HH | 0.7794 | 0.7794 | 0.7794 | 136 |
+| HL | 0.7266 | 0.8559 | 0.7860 | 118 |
+| LH | 0.7191 | 0.8477 | 0.7781 | 151 |
+| LL | 0.8503 | 0.8368 | 0.8435 | 190 |
+| No swing | 0.3333 | 0.0952 | 0.1481 | 63 |
 
 Confusion matrix, rows are the label and columns are the prediction:
 
 | | HH | HL | LH | LL | No swing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| HH | 107 | 0 | 28 | 0 | 1 |
-| HL | 0 | 103 | 0 | 11 | 4 |
-| LH | 24 | 0 | 121 | 0 | 6 |
-| LL | 0 | 36 | 0 | 152 | 2 |
-| No swing | 10 | 10 | 20 | 14 | 9 |
+| HH | 106 | 0 | 28 | 0 | 2 |
+| HL | 0 | 101 | 0 | 14 | 3 |
+| LH | 19 | 0 | 128 | 0 | 4 |
+| LL | 0 | 28 | 0 | 159 | 3 |
+| No swing | 11 | 10 | 22 | 14 | 6 |
 
 | model | log loss | brier | accuracy | balanced accuracy | macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| classifier | 0.6588 | 0.3753 | 0.7477 | 0.6808 | 0.6681 |
+| classifier | 0.6309 | 0.3618 | 0.7599 | 0.6830 | 0.6670 |
 | transition baseline | 0.8945 | 0.5419 | 0.5897 | 0.5142 | 0.4876 |
 
 Share of split gain:
 
 | feature | gain share |
 | --- | ---: |
-| last_direction | 0.386 |
-| leg_atr | 0.112 |
-| resistance_dist | 0.043 |
-| support_dist | 0.040 |
-| dstack | 0.034 |
-| volume_ratio_z | 0.027 |
-| bars_since_swing | 0.027 |
-| leg_atr_roll_z | 0.027 |
-| ema_dist_z | 0.023 |
-| p_low_volatility_range | 0.020 |
-| spread_z | 0.018 |
-| support_dist_z | 0.018 |
+| last_direction | 0.367 |
+| distance_to_same_side_pivot | 0.179 |
+| active_leg_vs_previous | 0.047 |
+| volume_ratio_z | 0.022 |
+| p_low_volatility_range | 0.019 |
+| ema_dist_z | 0.019 |
+| leg_atr | 0.018 |
+| resistance_dist | 0.017 |
+| spread_z | 0.015 |
+| p_high_volatility_range | 0.015 |
+| realized_vol_z | 0.014 |
+| support_dist | 0.014 |
 
 ## major
 
@@ -191,58 +191,58 @@ Training swing-to-swing counts. Rows are the previous named relation and columns
 
 ### Calibration
 
-Temperature 0.9143 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
+Temperature 0.9562 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
 
 | | log loss | brier | ECE |
 | --- | ---: | ---: | ---: |
-| raw | 0.9281 | 0.5223 | 0.1350 |
-| temperature | 0.9267 | 0.5239 | 0.0936 |
-| temperature and mask | 0.8814 | 0.5199 | 0.1019 |
+| raw | 0.9212 | 0.5200 | 0.0933 |
+| temperature | 0.9242 | 0.5228 | 0.1179 |
+| temperature and mask | 0.8900 | 0.5241 | 0.1367 |
 
 ### Test
 
-Accuracy 0.6370, balanced accuracy 0.5897, macro F1 0.5788.
-Log loss 0.8814 against the transition baseline 0.9945. Skill 0.1138.
+Accuracy 0.6593, balanced accuracy 0.6158, macro F1 0.5817.
+Log loss 0.8900 against the transition baseline 0.9945. Skill 0.1051.
 
 | class | precision | recall | f1 | support |
 | --- | ---: | ---: | ---: | ---: |
-| HH | 0.7500 | 0.7742 | 0.7619 | 31 |
-| HL | 0.5000 | 0.6522 | 0.5660 | 23 |
-| LH | 0.7500 | 0.6774 | 0.7119 | 31 |
-| LL | 0.6857 | 0.7273 | 0.7059 | 33 |
-| No swing | 0.2000 | 0.1176 | 0.1481 | 17 |
+| HH | 0.7188 | 0.7419 | 0.7302 | 31 |
+| HL | 0.5405 | 0.8696 | 0.6667 | 23 |
+| LH | 0.6970 | 0.7419 | 0.7188 | 31 |
+| LL | 0.7097 | 0.6667 | 0.6875 | 33 |
+| No swing | 0.5000 | 0.0588 | 0.1053 | 17 |
 
 Confusion matrix, rows are the label and columns are the prediction:
 
 | | HH | HL | LH | LL | No swing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| HH | 24 | 0 | 5 | 0 | 2 |
-| HL | 0 | 15 | 0 | 6 | 2 |
-| LH | 7 | 0 | 21 | 0 | 3 |
-| LL | 0 | 8 | 0 | 24 | 1 |
-| No swing | 1 | 7 | 2 | 5 | 2 |
+| HH | 23 | 0 | 8 | 0 | 0 |
+| HL | 0 | 20 | 0 | 3 | 0 |
+| LH | 8 | 0 | 23 | 0 | 0 |
+| LL | 0 | 10 | 0 | 22 | 1 |
+| No swing | 1 | 7 | 2 | 6 | 1 |
 
 | model | log loss | brier | accuracy | balanced accuracy | macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| classifier | 0.8814 | 0.5199 | 0.6370 | 0.5897 | 0.5788 |
+| classifier | 0.8900 | 0.5241 | 0.6593 | 0.6158 | 0.5817 |
 | transition baseline | 0.9945 | 0.6160 | 0.4444 | 0.4013 | 0.3729 |
 
 Share of split gain:
 
 | feature | gain share |
 | --- | ---: |
-| last_direction | 0.370 |
-| leg_atr | 0.125 |
-| support_dist | 0.081 |
-| dstack | 0.071 |
-| resistance_dist | 0.058 |
-| resistance_dist_z | 0.044 |
-| leg_atr_roll_z | 0.025 |
-| bars_since_swing | 0.024 |
-| momentum_z | 0.023 |
-| structure_retracement | 0.019 |
-| rsi_z | 0.018 |
-| atr_pct_z | 0.017 |
+| last_direction | 0.355 |
+| distance_to_same_side_pivot | 0.236 |
+| active_leg_vs_previous | 0.059 |
+| ema_dist_z | 0.034 |
+| resistance_dist_z | 0.033 |
+| rsi_z | 0.028 |
+| active_reversal_ratio | 0.024 |
+| momentum_z | 0.024 |
+| dstack | 0.020 |
+| atr_pct_z | 0.015 |
+| structure_retracement | 0.015 |
+| support_dist | 0.014 |
 
 ## Validation gate
 
@@ -250,9 +250,9 @@ Positive out-of-sample probability skill relative to the conditional swing-trans
 
 | scale | model log loss | baseline log loss | skill |
 | --- | ---: | ---: | ---: |
-| micro | 0.6859 | 0.8989 | 0.2369 |
-| intermediate | 0.6588 | 0.8945 | 0.2635 |
-| major | 0.8814 | 0.9945 | 0.1138 |
+| micro | 0.6713 | 0.8989 | 0.2531 |
+| intermediate | 0.6309 | 0.8945 | 0.2948 |
+| major | 0.8900 | 0.9945 | 0.1051 |
 
 The gate passes.
 
@@ -262,8 +262,8 @@ intermediate at 2026-12-12T21:30:00Z. The last confirmed relation is HL.
 
 | event | probability |
 | --- | ---: |
-| HH | 25% |
+| HH | 27% |
 | HL | 0% |
-| LH | 72% |
+| LH | 69% |
 | LL | 0% |
-| No swing | 4% |
+| No swing | 3% |

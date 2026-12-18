@@ -191,6 +191,11 @@ def render_report(report: dict) -> str:
         "# Next swing classification",
         "",
         f"Swing classifier {report['swing_version']} on feature spec {report['feature_spec_version']}.",
+        *(
+            [f"Experiment {report['experiment']['id']}: {report['experiment'].get('title', '')}."]
+            if report.get("experiment", {}).get("id")
+            else []
+        ),
         "",
         "## Label",
         "",

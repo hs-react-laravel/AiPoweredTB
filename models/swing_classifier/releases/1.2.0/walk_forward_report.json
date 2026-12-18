@@ -1,0 +1,296 @@
+{
+  "fold_count": 19,
+  "train_days": 720,
+  "calibration_days": 90,
+  "test_days": 90,
+  "step_days": 90,
+  "folds": [
+    {
+      "index": 0,
+      "train": {
+        "start_utc": "2019-12-31T00:00:00Z",
+        "end_utc": "2021-12-20T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2021-12-20T00:00:00Z",
+        "end_utc": "2022-03-20T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2022-03-20T00:00:00Z",
+        "end_utc": "2022-06-18T00:00:00Z"
+      }
+    },
+    {
+      "index": 1,
+      "train": {
+        "start_utc": "2020-03-30T00:00:00Z",
+        "end_utc": "2022-03-20T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2022-03-20T00:00:00Z",
+        "end_utc": "2022-06-18T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2022-06-18T00:00:00Z",
+        "end_utc": "2022-09-16T00:00:00Z"
+      }
+    },
+    {
+      "index": 2,
+      "train": {
+        "start_utc": "2020-06-28T00:00:00Z",
+        "end_utc": "2022-06-18T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2022-06-18T00:00:00Z",
+        "end_utc": "2022-09-16T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2022-09-16T00:00:00Z",
+        "end_utc": "2022-12-15T00:00:00Z"
+      }
+    },
+    {
+      "index": 3,
+      "train": {
+        "start_utc": "2020-09-26T00:00:00Z",
+        "end_utc": "2022-09-16T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2022-09-16T00:00:00Z",
+        "end_utc": "2022-12-15T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2022-12-15T00:00:00Z",
+        "end_utc": "2023-03-15T00:00:00Z"
+      }
+    },
+    {
+      "index": 4,
+      "train": {
+        "start_utc": "2020-12-25T00:00:00Z",
+        "end_utc": "2022-12-15T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2022-12-15T00:00:00Z",
+        "end_utc": "2023-03-15T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2023-03-15T00:00:00Z",
+        "end_utc": "2023-06-13T00:00:00Z"
+      }
+    },
+    {
+      "index": 5,
+      "train": {
+        "start_utc": "2021-03-25T00:00:00Z",
+        "end_utc": "2023-03-15T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2023-03-15T00:00:00Z",
+        "end_utc": "2023-06-13T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2023-06-13T00:00:00Z",
+        "end_utc": "2023-09-11T00:00:00Z"
+      }
+    },
+    {
+      "index": 6,
+      "train": {
+        "start_utc": "2021-06-23T00:00:00Z",
+        "end_utc": "2023-06-13T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2023-06-13T00:00:00Z",
+        "end_utc": "2023-09-11T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2023-09-11T00:00:00Z",
+        "end_utc": "2023-12-10T00:00:00Z"
+      }
+    },
+    {
+      "index": 7,
+      "train": {
+        "start_utc": "2021-09-21T00:00:00Z",
+        "end_utc": "2023-09-11T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2023-09-11T00:00:00Z",
+        "end_utc": "2023-12-10T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2023-12-10T00:00:00Z",
+        "end_utc": "2024-03-09T00:00:00Z"
+      }
+    },
+    {
+      "index": 8,
+      "train": {
+        "start_utc": "2021-12-20T00:00:00Z",
+        "end_utc": "2023-12-10T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2023-12-10T00:00:00Z",
+        "end_utc": "2024-03-09T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2024-03-09T00:00:00Z",
+        "end_utc": "2024-06-07T00:00:00Z"
+      }
+    },
+    {
+      "index": 9,
+      "train": {
+        "start_utc": "2022-03-20T00:00:00Z",
+        "end_utc": "2024-03-09T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2024-03-09T00:00:00Z",
+        "end_utc": "2024-06-07T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2024-06-07T00:00:00Z",
+        "end_utc": "2024-09-05T00:00:00Z"
+      }
+    },
+    {
+      "index": 10,
+      "train": {
+        "start_utc": "2022-06-18T00:00:00Z",
+        "end_utc": "2024-06-07T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2024-06-07T00:00:00Z",
+        "end_utc": "2024-09-05T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2024-09-05T00:00:00Z",
+        "end_utc": "2024-12-04T00:00:00Z"
+      }
+    },
+    {
+      "index": 11,
+      "train": {
+        "start_utc": "2022-09-16T00:00:00Z",
+        "end_utc": "2024-09-05T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2024-09-05T00:00:00Z",
+        "end_utc": "2024-12-04T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2024-12-04T00:00:00Z",
+        "end_utc": "2025-03-04T00:00:00Z"
+      }
+    },
+    {
+      "index": 12,
+      "train": {
+        "start_utc": "2022-12-15T00:00:00Z",
+        "end_utc": "2024-12-04T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2024-12-04T00:00:00Z",
+        "end_utc": "2025-03-04T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2025-03-04T00:00:00Z",
+        "end_utc": "2025-06-02T00:00:00Z"
+      }
+    },
+    {
+      "index": 13,
+      "train": {
+        "start_utc": "2023-03-15T00:00:00Z",
+        "end_utc": "2025-03-04T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2025-03-04T00:00:00Z",
+        "end_utc": "2025-06-02T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2025-06-02T00:00:00Z",
+        "end_utc": "2025-08-31T00:00:00Z"
+      }
+    },
+    {
+      "index": 14,
+      "train": {
+        "start_utc": "2023-06-13T00:00:00Z",
+        "end_utc": "2025-06-02T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2025-06-02T00:00:00Z",
+        "end_utc": "2025-08-31T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2025-08-31T00:00:00Z",
+        "end_utc": "2025-11-29T00:00:00Z"
+      }
+    },
+    {
+      "index": 15,
+      "train": {
+        "start_utc": "2023-09-11T00:00:00Z",
+        "end_utc": "2025-08-31T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2025-08-31T00:00:00Z",
+        "end_utc": "2025-11-29T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2025-11-29T00:00:00Z",
+        "end_utc": "2026-02-27T00:00:00Z"
+      }
+    },
+    {
+      "index": 16,
+      "train": {
+        "start_utc": "2023-12-10T00:00:00Z",
+        "end_utc": "2025-11-29T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2025-11-29T00:00:00Z",
+        "end_utc": "2026-02-27T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2026-02-27T00:00:00Z",
+        "end_utc": "2026-05-28T00:00:00Z"
+      }
+    },
+    {
+      "index": 17,
+      "train": {
+        "start_utc": "2024-03-09T00:00:00Z",
+        "end_utc": "2026-02-27T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2026-02-27T00:00:00Z",
+        "end_utc": "2026-05-28T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2026-05-28T00:00:00Z",
+        "end_utc": "2026-08-26T00:00:00Z"
+      }
+    },
+    {
+      "index": 18,
+      "train": {
+        "start_utc": "2024-06-07T00:00:00Z",
+        "end_utc": "2026-05-28T00:00:00Z"
+      },
+      "calibration": {
+        "start_utc": "2026-05-28T00:00:00Z",
+        "end_utc": "2026-08-26T00:00:00Z"
+      },
+      "test": {
+        "start_utc": "2026-08-26T00:00:00Z",
+        "end_utc": "2026-11-24T00:00:00Z"
+      }
+    }
+  ],
+  "symbol": "BTCUSDT",
+  "timeframe": "15m"
+}

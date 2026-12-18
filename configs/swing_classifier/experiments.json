@@ -1,0 +1,172 @@
+{
+  "output_root": "models/swing_classifier/experiments",
+  "versions": {
+    "1.1.0": {
+      "title": "Event-based baseline (720d)",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": false,
+      "maturity_features": false,
+      "hierarchical": false,
+      "swing_history_features": false,
+      "multi_scale_context": false,
+      "multi_horizon_event": false
+    },
+    "1.1.1": {
+      "title": "Full historical range",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": false,
+      "maturity_features": false,
+      "hierarchical": false,
+      "swing_history_features": false,
+      "multi_scale_context": false,
+      "multi_horizon_event": false
+    },
+    "1.1.2": {
+      "title": "Active leg development features",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": false,
+      "swing_history_features": false,
+      "multi_scale_context": false,
+      "multi_horizon_event": false
+    },
+    "1.1.3": {
+      "title": "Historical swing sequence features",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": false,
+      "swing_history_features": true,
+      "multi_scale_context": false,
+      "multi_horizon_event": false
+    },
+    "1.1.4": {
+      "title": "Multi-scale structural context",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": false,
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": false
+    },
+    "1.1.5": {
+      "title": "Hierarchical classifier (variant B)",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": false
+    },
+    "1.1.5-A": {
+      "title": "Flat multiclass + event threshold policy",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "A",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": false
+    },
+    "1.1.5-B": {
+      "title": "Binary event + shared higher/lower relation",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": false
+    },
+    "1.1.5-C": {
+      "title": "Binary event + split relation classifiers",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "C",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": false
+    },
+    "1.1.6": {
+      "title": "Multi-horizon event probabilities (1.1.6-A alias)",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": true,
+      "multi_horizon_variant": "A"
+    },
+    "1.1.6-A": {
+      "title": "Independent horizon classifiers",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": true,
+      "multi_horizon_variant": "A"
+    },
+    "1.1.6-B": {
+      "title": "Shared horizon-conditioned classifier",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": true,
+      "multi_horizon_variant": "B"
+    },
+    "1.1.6-C": {
+      "title": "Discrete-time survival hazard model",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": true,
+      "multi_horizon_variant": "C"
+    },
+    "1.2.0": {
+      "title": "Production release assembly (see configs/swing_classifier/release_1_2_0.json)",
+      "training_days": 720,
+      "event_sampling": true,
+      "active_development": true,
+      "maturity_features": true,
+      "hierarchical": true,
+      "hierarchical_variant": "B",
+      "swing_history_features": true,
+      "multi_scale_context": true,
+      "multi_horizon_event": false
+    }
+  }
+}

@@ -51,16 +51,34 @@ from ml.swing_classifier.evaluate import (
     probability_skill,
 )
 from ml.swing_classifier.features import add_maturity_features, attach_regime_columns, regime_matrix
+from ml.swing_classifier.features_contract import (
+    BASE_SCALE_COLUMNS,
+    assert_experiment_ready,
+    classifier_feature_columns,
+)
+from ml.swing_classifier.event_classifier import default_event_params
 from ml.swing_classifier.hierarchical import (
     binary_two_column,
     blend_probabilities,
     combine_hierarchical,
+    combine_probabilities,
     event_label_index,
+    hierarchical_probabilities_v2,
     shape_label_index,
 )
-from ml.swing_classifier.predict import FEATURE_COLUMNS, SCALE_COLUMNS, SWING_NAME, SWING_VERSION, SwingClassifier
+from ml.swing_classifier.hierarchical_evaluate import evaluate_hierarchical_block
+from ml.swing_classifier.relation_classifier import (
+    relation_higher_label_index,
+    relation_side_masks,
+)
+from ml.swing_classifier.threshold import decisions_with_event_threshold, select_event_threshold
+from ml.swing_classifier.features_contract import DEFAULT_FEATURE_COLUMNS
+from ml.swing_classifier.predict import FEATURE_COLUMNS, SWING_NAME, SWING_VERSION, SwingClassifier
 from ml.swing_events import attach_prediction_sampling, event_config_from_swing_params, prediction_sample_mask
 from structure.classifier import swing_relation
+from structure.active_development import ACTIVE_DEVELOPMENT_COLUMNS, active_development_columns
+from ml.swing_classifier.swing_history import SWING_HISTORY_COLUMNS, swing_history_from_swings
+from ml.swing_classifier.multi_scale_context import ScaleRuntime, attach_multi_scale_context, build_scale_runtimes
 from structure.directional_change import DirectionalChange
 from structure.multi_scale import ATR_LENGTH, SCALES
 from structure.structure_state import read_structure
@@ -97,6 +115,15 @@ class SwingParams:
     event_sampling: bool = True
     retracement_threshold: float = 0.50
     max_refresh_bars: int | None = None
+    experiment_id: str | None = None
+    active_development: bool = True
+    maturity_features: bool = True
+    swing_history_features: bool = False
+    multi_scale_context: bool = False
+    multi_horizon_event: bool = False
+    multi_horizon_variant: str = "A"
+    hierarchical_variant: str = "legacy"
+    event_head_class_weight: bool = True
 
     def validate(self) -> None:
         if not self.scales or any(name not in SCALE_BY_NAME for name in self.scales):
@@ -135,6 +162,10 @@ class SwingParams:
             or self.max_refresh_bars < 1
         ):
             raise SwingError("max_refresh_bars must be a positive integer when set")
+        if self.hierarchical_variant not in ("legacy", "A", "B", "C"):
+            raise SwingError("hierarchical_variant must be legacy, A, B, or C")
+        if self.multi_horizon_variant not in ("A", "B", "C"):
+            raise SwingError("multi_horizon_variant must be A, B, or C")
 
     def to_dict(self) -> dict:
         payload = asdict(self)
@@ -172,6 +203,23 @@ class SwingParams:
             data["retracement_threshold"] = 0.50
         if "max_refresh_bars" not in data:
             data["max_refresh_bars"] = None
+        if "experiment_id" not in data:
+            data["experiment_id"] = None
+        for flag in (
+            "active_development",
+            "maturity_features",
+            "swing_history_features",
+            "multi_scale_context",
+            "multi_horizon_event",
+        ):
+            if flag not in data:
+                data[flag] = cls.__dataclass_fields__[flag].default
+        if "multi_horizon_variant" not in data:
+            data["multi_horizon_variant"] = "A"
+        if "hierarchical_variant" not in data:
+            data["hierarchical_variant"] = "legacy"
+        if "event_head_class_weight" not in data:
+            data["event_head_class_weight"] = True
         params = cls(**data)
         params.validate()
         return params
@@ -223,6 +271,8 @@ def train_swing_classifier(
     swing_params = swing_params or SwingParams()
     feature_params.validate()
     swing_params.validate()
+    assert_experiment_ready(swing_params)
+    feature_names = classifier_feature_columns(swing_params)
     ordered = _ordered_candles(candles)
     pipeline = FeaturePipeline(feature_params).generate(ordered)
     ranges = _atr(ordered)
@@ -233,26 +283,62 @@ def train_swing_classifier(
     horizons: dict[str, int] = {}
     example = None
     regime = regime_matrix(ordered, swing_params.regime_path)
+    scale_runtimes: dict[str, ScaleRuntime] | None = None
+    if swing_params.multi_scale_context:
+        scale_runtimes = build_scale_runtimes(
+            ordered,
+            ranges,
+            swing_clock_fn=swing_clock,
+            structure_columns_fn=_structure_columns,
+            active_development=swing_params.active_development,
+        )
     event_boosters: dict[str, lgb.Booster] = {}
     shape_boosters: dict[str, lgb.Booster] = {}
     event_iterations: dict[str, int] = {}
     shape_iterations: dict[str, int] = {}
+    relation_high_boosters: dict[str, lgb.Booster] = {}
+    relation_low_boosters: dict[str, lgb.Booster] = {}
+    relation_high_iterations: dict[str, int] = {}
+    relation_low_iterations: dict[str, int] = {}
+    event_thresholds: dict[str, float] = {}
     hierarchical_temperatures: dict[str, float] = {}
     hierarchical_blend: dict[str, float] = {}
+    multi_horizon_artifacts: dict[str, dict] = {}
     for name in swing_params.scales:
-        frame, clock = attach_scale(pipeline, ordered, ranges, name, regime_probs=regime)
-        trained = _train_scale(name, frame, clock, swing_params)
+        runtime = scale_runtimes[name] if scale_runtimes is not None else None
+        frame, clock = attach_scale(
+            pipeline,
+            ordered,
+            ranges,
+            name,
+            regime_probs=regime,
+            swing_params=swing_params,
+            scale_runtime=runtime,
+            scale_runtimes=scale_runtimes,
+        )
+        trained = _train_scale(name, frame, clock, swing_params, feature_names=feature_names)
         boosters[name] = trained["booster"]
         temperatures[name] = trained["temperature"]
         iterations[name] = trained["iteration"]
         horizons[name] = trained["horizon"]
         if "event_booster" in trained:
             event_boosters[name] = trained["event_booster"]
-            shape_boosters[name] = trained["shape_booster"]
+            if trained.get("shape_booster") is not None:
+                shape_boosters[name] = trained["shape_booster"]
+                shape_iterations[name] = trained["shape_iteration"]
+            if trained.get("relation_high_booster") is not None:
+                relation_high_boosters[name] = trained["relation_high_booster"]
+                relation_high_iterations[name] = int(trained.get("relation_high_iteration") or 1)
+            if trained.get("relation_low_booster") is not None:
+                relation_low_boosters[name] = trained["relation_low_booster"]
+                relation_low_iterations[name] = int(trained.get("relation_low_iteration") or 1)
             event_iterations[name] = trained["event_iteration"]
-            shape_iterations[name] = trained["shape_iteration"]
             hierarchical_temperatures[name] = trained["hierarchical_temperature"]
             hierarchical_blend[name] = trained["hierarchical_blend"]
+        if trained.get("event_threshold") is not None:
+            event_thresholds[name] = float(trained["event_threshold"])
+        if trained.get("multi_horizon"):
+            multi_horizon_artifacts[name] = trained["multi_horizon"]["artifacts"]
         scale_reports.append(trained["report"])
         if example is None or name == "intermediate":
             example = trained["example"]
@@ -267,8 +353,15 @@ def train_swing_classifier(
         shape_boosters=shape_boosters,
         event_iterations=event_iterations,
         shape_iterations=shape_iterations,
+        relation_high_boosters=relation_high_boosters,
+        relation_low_boosters=relation_low_boosters,
+        relation_high_iterations=relation_high_iterations,
+        relation_low_iterations=relation_low_iterations,
+        event_thresholds=event_thresholds,
         hierarchical_temperatures=hierarchical_temperatures,
         hierarchical_blend=hierarchical_blend,
+        feature_columns=feature_names,
+        multi_horizon_artifacts=multi_horizon_artifacts,
     )
     gate_rows = [
         {
@@ -308,13 +401,31 @@ def train_swing_classifier(
         "hierarchical": "activity and continuation heads blended on the calibration block when enabled",
         "baseline": "training frequency of the next event given the last confirmed relation",
     }
+    if swing_params.experiment_id:
+        classifier.report["experiment"] = {"id": swing_params.experiment_id}
+    classifier.report["feature_flags"] = {
+        "active_development": swing_params.active_development,
+        "maturity_features": swing_params.maturity_features,
+        "swing_history_features": swing_params.swing_history_features,
+        "multi_scale_context": swing_params.multi_scale_context,
+        "multi_horizon_event": swing_params.multi_horizon_event,
+        "multi_horizon_variant": swing_params.multi_horizon_variant,
+        "hierarchical": swing_params.hierarchical,
+        "event_sampling": swing_params.event_sampling,
+    }
     return classifier
 
 
-def point_in_time(candles: pd.DataFrame, feature_params: FeatureParams, scale_name: str) -> pd.DataFrame:
+def point_in_time(
+    candles: pd.DataFrame,
+    feature_params: FeatureParams,
+    scale_name: str,
+    swing_params: SwingParams | None = None,
+) -> pd.DataFrame:
     """Feature rows for one scale. Forward swing fields are not columns."""
 
-    return point_in_time_all(candles, feature_params, (scale_name,))[scale_name]
+    params = swing_params or SwingParams()
+    return point_in_time_all(candles, feature_params, (scale_name,), swing_params=params)[scale_name]
 
 
 def point_in_time_all(
@@ -323,6 +434,7 @@ def point_in_time_all(
     scales: tuple[str, ...],
     *,
     regime_probs: np.ndarray | None = None,
+    swing_params: SwingParams | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Feature rows for each scale, sharing one pass over the candle features."""
 
@@ -330,10 +442,32 @@ def point_in_time_all(
     pipeline = FeaturePipeline(feature_params).generate(ordered)
     ranges = _atr(ordered)
     matrix = regime_probs if regime_probs is not None else regime_matrix_if_needed(ordered, None)
+    params = swing_params or SwingParams()
+    scale_runtimes: dict[str, ScaleRuntime] | None = None
+    if params.multi_scale_context:
+        scale_runtimes = build_scale_runtimes(
+            ordered,
+            ranges,
+            swing_clock_fn=swing_clock,
+            structure_columns_fn=_structure_columns,
+            active_development=params.active_development,
+        )
     frames = {}
     for name in scales:
-        frame, _clock = attach_scale(pipeline, ordered, ranges, name, regime_probs=matrix)
-        frames[name] = add_maturity_features(frame, DEFAULT_HORIZONS.get(name, 9))
+        runtime = scale_runtimes[name] if scale_runtimes is not None else None
+        frame, _clock = attach_scale(
+            pipeline,
+            ordered,
+            ranges,
+            name,
+            regime_probs=matrix,
+            swing_params=params,
+            scale_runtime=runtime,
+            scale_runtimes=scale_runtimes,
+        )
+        if params.maturity_features:
+            frame = add_maturity_features(frame, DEFAULT_HORIZONS.get(name, 9))
+        frames[name] = frame
     return frames
 
 
@@ -348,27 +482,52 @@ def attach_scale(
     scale_name: str,
     *,
     regime_probs: np.ndarray | None = None,
+    swing_params: SwingParams | None = None,
+    scale_runtime: ScaleRuntime | None = None,
+    scale_runtimes: dict[str, ScaleRuntime] | None = None,
 ) -> tuple[pd.DataFrame, SwingClock]:
     """Add the structure columns known when each bar closes."""
 
     if scale_name not in SCALE_BY_NAME:
         raise SwingError(f"unknown scale {scale_name}")
     scale = SCALE_BY_NAME[scale_name]
-    swings = DirectionalChange(scale.atr_multiple, scale.name).detect(candles, atr)
-    states = read_structure(candles, swings)
-    clock = swing_clock(swings, atr)
+    if scale_runtime is not None:
+        swings = scale_runtime.swings
+        states = scale_runtime.states
+        clock = scale_runtime.clock
+    else:
+        swings = DirectionalChange(scale.atr_multiple, scale.name).detect(candles, atr)
+        states = read_structure(candles, swings)
+        clock = swing_clock(swings, atr)
     count = len(candles)
     if len(pipeline) != count or len(states) != count or clock.last_direction.shape[0] != count:
         raise SwingError("structure rows must stay aligned with the candles")
+    params = swing_params or SwingParams()
     frame = pipeline.copy()
     structure = _structure_columns(states, clock, candles["close"].to_numpy(dtype=np.float64), atr)
-    for name in SCALE_COLUMNS:
+    for name in BASE_SCALE_COLUMNS:
         if name in structure:
             frame[name] = structure[name]
+    if params.active_development:
+        active = active_development_columns(
+            candles["high"].to_numpy(dtype=np.float64),
+            candles["low"].to_numpy(dtype=np.float64),
+            candles["close"].to_numpy(dtype=np.float64),
+            atr,
+            scale.atr_multiple,
+        )
+        for name in ACTIVE_DEVELOPMENT_COLUMNS:
+            frame[name] = active[name]
+    if params.swing_history_features:
+        history = swing_history_from_swings(count, swings, atr)
+        for name in SWING_HISTORY_COLUMNS:
+            frame[name] = history[name]
     matrix = regime_probs if regime_probs is not None else regime_matrix(candles, None)
     frame = attach_regime_columns(frame, matrix)
     frame["bar_index"] = np.arange(count, dtype=np.int64)
     frame["last_relation"] = clock.last_relation
+    if params.multi_scale_context and scale_runtimes is not None:
+        frame = attach_multi_scale_context(frame, candles, atr, scale_runtimes)
     return frame, clock
 
 
@@ -490,36 +649,69 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--regime", default="models/regime_detector")
     parser.add_argument("--no-hierarchical", action="store_true")
     parser.add_argument(
+        "--experiment",
+        metavar="ID",
+        help="Roadmap experiment id (1.1.0 … 1.2.0); see configs/swing_classifier/experiments.json",
+    )
+    parser.add_argument("--list-experiments", action="store_true", help="Print experiment ids and exit")
+    parser.add_argument(
         "--days",
         type=int,
         metavar="N",
         help="Use only the most recent N calendar days of stored candles (e.g. 90, 180, 360, 720)",
     )
     args = parser.parse_args(argv)
+    if args.list_experiments:
+        from ml.swing_classifier.experiments import list_experiments
+
+        print(list_experiments())
+        return
     store = FeatureStore(args.root)
     candles = store.read(args.exchange, args.market, args.symbol, args.timeframe)
     if candles.empty:
         raise SwingError(f"no candles stored for {args.symbol} {args.timeframe}")
-    if args.days is not None:
-        candles = recent_candles(candles, args.days)
-        print(
-            f"training window: last {args.days} days, "
-            f"{len(candles):,} bars "
-            f"({format_utc(int(candles['open_time_ms'].iloc[0]))} .. "
-            f"{format_utc(int(candles['open_time_ms'].iloc[-1]))})"
+    training_days = args.days
+    experiment_id = args.experiment
+    if experiment_id is None:
+        import os
+
+        experiment_id = os.environ.get("SWING_CLASSIFIER_EXPERIMENT")
+    if experiment_id:
+        from ml.swing_classifier.experiments import default_output_dir, train_experiment
+
+        classifier = train_experiment(
+            experiment_id,
+            candles,
+            symbol=args.symbol,
+            timeframe=args.timeframe,
+            regime_path=args.regime,
+            training_days=training_days,
         )
-    swing_params = SwingParams(
-        regime_path=args.regime,
-        hierarchical=not args.no_hierarchical,
-    )
-    classifier = train_swing_classifier(
-        candles,
-        swing_params=swing_params,
-        symbol=args.symbol,
-        timeframe=args.timeframe,
-        training_days=args.days,
-    )
-    path = classifier.save(args.output)
+        output = args.output
+        if output == "models/swing_classifier":
+            output = str(default_output_dir(experiment_id))
+    else:
+        if training_days is not None:
+            candles = recent_candles(candles, training_days)
+            print(
+                f"training window: last {training_days} days, "
+                f"{len(candles):,} bars "
+                f"({format_utc(int(candles['open_time_ms'].iloc[0]))} .. "
+                f"{format_utc(int(candles['open_time_ms'].iloc[-1]))})"
+            )
+        swing_params = SwingParams(
+            regime_path=args.regime,
+            hierarchical=not args.no_hierarchical,
+        )
+        classifier = train_swing_classifier(
+            candles,
+            swing_params=swing_params,
+            symbol=args.symbol,
+            timeframe=args.timeframe,
+            training_days=training_days,
+        )
+        output = args.output
+    path = classifier.save(output)
     gate = classifier.report["gate"]
     print(f"saved {path} | gate {'pass' if gate['passed'] else 'fail'}")
     for row in gate["scales"]:
@@ -529,7 +721,14 @@ def main(argv: list[str] | None = None) -> None:
         )
 
 
-def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: SwingParams) -> dict:
+def _train_scale(
+    name: str,
+    frame: pd.DataFrame,
+    clock: SwingClock,
+    params: SwingParams,
+    *,
+    feature_names: tuple[str, ...],
+) -> dict:
     count = len(frame)
     train_end, cal_end, cap = _boundaries(count, params)
     horizon, capped = coverage_horizon(
@@ -541,8 +740,9 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
         cap,
     )
     label, label_end = assign_event_labels(clock.next_type, clock.next_confirm, horizon, count)
-    frame = add_maturity_features(frame, horizon)
-    ready = np.isfinite(frame.loc[:, list(FEATURE_COLUMNS)].to_numpy(dtype=np.float64)).all(axis=1)
+    if params.maturity_features:
+        frame = add_maturity_features(frame, horizon)
+    ready = np.isfinite(frame.loc[:, list(feature_names)].to_numpy(dtype=np.float64)).all(axis=1)
     label = np.array(label, dtype=object, copy=True)
     label[~ready] = ""
     labeled = frame.copy()
@@ -564,10 +764,10 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
     sample = prediction_sample_mask(labeled)
     for block_name in masks:
         masks[block_name] = masks[block_name] & sample
-    _require_block(labeled, masks["fit"], f"{name} fit")
-    _require_block(labeled, masks["validation"], f"{name} validation")
-    _require_block(labeled, masks["calibration"], f"{name} calibration")
-    _require_block(labeled, masks["test"], f"{name} test")
+    _require_block(labeled, masks["fit"], f"{name} fit", feature_names)
+    _require_block(labeled, masks["validation"], f"{name} validation", feature_names)
+    _require_block(labeled, masks["calibration"], f"{name} calibration", feature_names)
+    _require_block(labeled, masks["test"], f"{name} test", feature_names)
     for block_name in ("fit", "validation", "calibration", "test"):
         block = labeled.loc[masks[block_name]]
         legal = legal_label_mask(block["label"].to_numpy(dtype=object), block["last_direction"].to_numpy(dtype=np.float64))
@@ -577,25 +777,31 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
     y_validation = _encode(labeled.loc[masks["validation"], "label"])
     y_calibration = _encode(labeled.loc[masks["calibration"], "label"])
     y_test = _encode(labeled.loc[masks["test"], "label"])
-    x_fit = _matrix(labeled.loc[masks["fit"]])
-    x_validation = _matrix(labeled.loc[masks["validation"]])
-    x_calibration = _matrix(labeled.loc[masks["calibration"]])
-    x_test = _matrix(labeled.loc[masks["test"]])
+    x_fit = _matrix(labeled.loc[masks["fit"]], feature_names)
+    x_validation = _matrix(labeled.loc[masks["validation"]], feature_names)
+    x_calibration = _matrix(labeled.loc[masks["calibration"]], feature_names)
+    x_test = _matrix(labeled.loc[masks["test"]], feature_names)
     weights = class_weights(y_fit, n_class=len(CLASSES), cap=params.max_class_weight)
-    booster = _fit_booster(x_fit, y_fit, x_validation, y_validation, params, weights, scale_name=name)
+    booster = _fit_booster(
+        x_fit, y_fit, x_validation, y_validation, params, weights, scale_name=name, feature_names=feature_names
+    )
     iteration = _best_iteration(booster, params.n_estimators)
     hierarchical_payload: dict = {}
-    if params.hierarchical:
+    event_threshold: float | None = None
+    if params.hierarchical and params.hierarchical_variant != "A":
         hierarchical_payload = _fit_hierarchical_heads(
             labeled,
             masks,
             params,
             scale_name=name,
+            feature_names=feature_names,
         )
     raw_calibration = np.asarray(booster.predict(x_calibration, num_iteration=iteration), dtype=np.float64)
     calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
     temperature = fit_temperature(raw_calibration, y_calibration, calibration_direction)
     flat_calibration = legal_mask(apply_temperature(raw_calibration, temperature), calibration_direction)
+    if params.hierarchical and params.hierarchical_variant == "A":
+        event_threshold = select_event_threshold(flat_calibration, y_calibration)
     blend_weight = 0.0
     if hierarchical_payload:
         blend_weight = _select_hierarchical_blend(
@@ -624,6 +830,26 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
         )
         final_test = blend_probabilities(flat_test, hierarchical_test, blend_weight)
         hierarchical_payload["hierarchical_temperature"] = hierarchical_temperature
+        event_positive_cal = np.clip(hierarchical_payload["calibration_event_positive"], 0.0, 1.0)
+        event_positive_test = np.clip(hierarchical_payload["test_event_positive"], 0.0, 1.0)
+        rel_higher_cal = hierarchical_payload.get("calibration_relation_higher")
+        rel_higher_test = hierarchical_payload.get("test_relation_higher")
+        rel_y_cal = (y_calibration != CLASS_INDEX["no_swing"]).astype(np.int64)
+        rel_named_cal = y_calibration != CLASS_INDEX["no_swing"]
+        rel_higher_y_cal, rel_mask_cal = relation_higher_label_index(
+            labeled.loc[masks["calibration"], "label"].to_numpy(dtype=object)
+        )
+        rel_higher_y_test, rel_mask_test = relation_higher_label_index(
+            labeled.loc[masks["test"], "label"].to_numpy(dtype=object)
+        )
+        hierarchical_payload["hierarchical_metrics"] = evaluate_hierarchical_block(
+            y_test,
+            final_test,
+            event_proba_positive=event_positive_test,
+            relation_higher_prob=rel_higher_test,
+            relation_y_higher=rel_higher_y_test,
+            relation_mask=rel_mask_test,
+        )
     baseline = fit_transition_baseline(
         labeled.loc[masks["train"], "last_relation"].to_numpy(dtype=object),
         labeled.loc[masks["train"], "last_direction"].to_numpy(dtype=np.float64),
@@ -688,7 +914,7 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
             "baseline_macro_f1": baseline_metrics["macro_f1"],
             "skill": probability_skill(model_loss, baseline_loss),
         },
-        "importance": _importance(booster, iteration),
+        "importance": _importance(booster, iteration, feature_names),
     }
     if hierarchical_payload:
         flat_calibration = legal_mask(apply_temperature(raw_calibration, temperature), calibration_direction)
@@ -698,10 +924,26 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
             else flat_calibration
         )
         report["hierarchical"] = {
+            "variant": params.hierarchical_variant,
             "blend_weight": blend_weight,
             "temperature": float(hierarchical_payload.get("hierarchical_temperature", 1.0)),
             "calibration_log_loss_flat": float(log_loss(y_calibration, flat_calibration)),
             "calibration_log_loss_blended": float(log_loss(y_calibration, blended_calibration)),
+        }
+        if hierarchical_payload.get("hierarchical_metrics"):
+            report["hierarchical_metrics"] = hierarchical_payload["hierarchical_metrics"]
+    if event_threshold is not None:
+        report["event_threshold"] = float(event_threshold)
+        threshold_guess = decisions_with_event_threshold(final_test, event_threshold)
+        threshold_metrics = classification_metrics(y_test, threshold_guess)
+        report["threshold_policy"] = {
+            "event_threshold": float(event_threshold),
+            "accuracy": threshold_metrics["accuracy"],
+            "balanced_accuracy": threshold_metrics["balanced_accuracy"],
+            "macro_f1": threshold_metrics["macro_f1"],
+            "no_swing_recall": threshold_metrics["per_class"]["no_swing"]["recall"],
+            "no_swing_precision": threshold_metrics["per_class"]["no_swing"]["precision"],
+            "coverage": float(np.mean(threshold_guess != CLASS_INDEX["no_swing"])),
         }
     example = {
         "scale": name,
@@ -709,6 +951,27 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
         "last_relation": str(test_block["last_relation"].iloc[-1]),
         "probabilities": {class_name: float(final_test[-1, CLASS_INDEX[class_name]]) for class_name in CLASSES},
     }
+    multi_horizon_payload: dict = {}
+    if params.multi_horizon_event:
+        from ml.swing_classifier.multi_horizon.fit import fit_multi_horizon_for_scale
+
+        event_positive_test = None
+        if hierarchical_payload and "test_event_positive" in hierarchical_payload:
+            event_positive_test = hierarchical_payload["test_event_positive"]
+        multi_horizon_payload = fit_multi_horizon_for_scale(
+            labeled,
+            masks,
+            clock,
+            params,
+            scale_name=name,
+            feature_names=feature_names,
+            coverage_horizon=horizon,
+            series_length=count,
+            y_test=y_test,
+            five_class_test=final_test,
+            hierarchical_event_test=event_positive_test,
+        )
+        report["multi_horizon"] = multi_horizon_payload["report"]
     payload = {
         "booster": booster,
         "temperature": temperature,
@@ -721,13 +984,22 @@ def _train_scale(name: str, frame: pd.DataFrame, clock: SwingClock, params: Swin
         payload.update(
             {
                 "event_booster": hierarchical_payload["event_booster"],
-                "shape_booster": hierarchical_payload["shape_booster"],
+                "shape_booster": hierarchical_payload.get("shape_booster"),
                 "event_iteration": hierarchical_payload["event_iteration"],
-                "shape_iteration": hierarchical_payload["shape_iteration"],
+                "shape_iteration": hierarchical_payload.get("shape_iteration"),
+                "relation_high_booster": hierarchical_payload.get("relation_high_booster"),
+                "relation_low_booster": hierarchical_payload.get("relation_low_booster"),
+                "relation_high_iteration": hierarchical_payload.get("relation_high_iteration"),
+                "relation_low_iteration": hierarchical_payload.get("relation_low_iteration"),
                 "hierarchical_temperature": float(hierarchical_payload.get("hierarchical_temperature", 1.0)),
                 "hierarchical_blend": blend_weight,
+                "event_threshold": event_threshold,
             }
         )
+    elif event_threshold is not None:
+        payload["event_threshold"] = event_threshold
+    if multi_horizon_payload:
+        payload["multi_horizon"] = multi_horizon_payload
     return payload
 
 
@@ -737,6 +1009,30 @@ def _fit_hierarchical_heads(
     params: SwingParams,
     *,
     scale_name: str,
+    feature_names: tuple[str, ...],
+) -> dict:
+    variant = params.hierarchical_variant
+    if variant == "legacy":
+        return _fit_hierarchical_legacy(labeled, masks, params, scale_name=scale_name, feature_names=feature_names)
+    if variant in ("B", "C"):
+        return _fit_hierarchical_modern(
+            labeled,
+            masks,
+            params,
+            scale_name=scale_name,
+            feature_names=feature_names,
+            split_relations=variant == "C",
+        )
+    return {}
+
+
+def _fit_hierarchical_legacy(
+    labeled: pd.DataFrame,
+    masks: dict[str, np.ndarray],
+    params: SwingParams,
+    *,
+    scale_name: str,
+    feature_names: tuple[str, ...],
 ) -> dict:
     labels = labeled["label"].to_numpy(dtype=object)
     direction = labeled["last_direction"].to_numpy(dtype=np.float64)
@@ -746,10 +1042,10 @@ def _fit_hierarchical_heads(
     shape_validation, shape_validation_mask = shape_label_index(
         labels[masks["validation"]], direction[masks["validation"]]
     )
-    x_fit = _matrix(labeled.loc[masks["fit"]])
-    x_validation = _matrix(labeled.loc[masks["validation"]])
-    x_calibration = _matrix(labeled.loc[masks["calibration"]])
-    x_test = _matrix(labeled.loc[masks["test"]])
+    x_fit = _matrix(labeled.loc[masks["fit"]], feature_names)
+    x_validation = _matrix(labeled.loc[masks["validation"]], feature_names)
+    x_calibration = _matrix(labeled.loc[masks["calibration"]], feature_names)
+    x_test = _matrix(labeled.loc[masks["test"]], feature_names)
     event_weights = class_weights(event_fit, n_class=2, cap=params.max_class_weight)
     event_booster = _fit_binary_booster(
         x_fit,
@@ -759,6 +1055,7 @@ def _fit_hierarchical_heads(
         params,
         event_weights,
         scale_name=scale_name,
+        feature_names=feature_names,
     )
     event_iteration = _best_iteration(event_booster, params.n_estimators)
     if int(shape_fit_mask.sum()) < 30 or int(shape_validation_mask.sum()) < 10:
@@ -772,6 +1069,7 @@ def _fit_hierarchical_heads(
         params,
         shape_weights,
         scale_name=scale_name,
+        feature_names=feature_names,
     )
     shape_iteration = _best_iteration(shape_booster, params.n_estimators)
     calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
@@ -799,6 +1097,144 @@ def _fit_hierarchical_heads(
         "shape_iteration": shape_iteration,
         "calibration_probabilities": calibration_probabilities,
         "test_probabilities": test_probabilities,
+    }
+
+
+def _fit_hierarchical_modern(
+    labeled: pd.DataFrame,
+    masks: dict[str, np.ndarray],
+    params: SwingParams,
+    *,
+    scale_name: str,
+    feature_names: tuple[str, ...],
+    split_relations: bool,
+) -> dict:
+    labels = labeled["label"].to_numpy(dtype=object)
+    direction = labeled["last_direction"].to_numpy(dtype=np.float64)
+    event_fit, event_fit_mask = event_label_index(labels[masks["fit"]])
+    event_validation, event_validation_mask = event_label_index(labels[masks["validation"]])
+    relation_fit, relation_fit_mask = relation_higher_label_index(labels[masks["fit"]])
+    relation_validation, relation_validation_mask = relation_higher_label_index(labels[masks["validation"]])
+    x_fit = _matrix(labeled.loc[masks["fit"]], feature_names)
+    x_validation = _matrix(labeled.loc[masks["validation"]], feature_names)
+    x_calibration = _matrix(labeled.loc[masks["calibration"]], feature_names)
+    x_test = _matrix(labeled.loc[masks["test"]], feature_names)
+    event_settings = default_event_params(scale_name, seed=params.seed)
+    event_rounds = int(event_settings.pop("_n_estimators", 800))
+    event_weights = (
+        class_weights(event_fit, n_class=2, cap=params.max_class_weight) if params.event_head_class_weight else None
+    )
+    event_booster = _fit_binary_booster_settings(
+        x_fit,
+        event_fit,
+        x_validation,
+        event_validation,
+        params,
+        event_weights,
+        feature_names=feature_names,
+        settings=event_settings,
+        n_estimators=event_rounds,
+    )
+    event_iteration = _best_iteration(event_booster, event_rounds)
+    relation_high_booster = None
+    relation_low_booster = None
+    relation_high_iteration = None
+    relation_low_iteration = None
+    shape_booster = None
+    shape_iteration = None
+    after_low_fit, after_high_fit = relation_side_masks(direction[masks["fit"]])
+    after_low_validation, after_high_validation = relation_side_masks(direction[masks["validation"]])
+    if split_relations:
+        high_fit_mask = relation_fit_mask & after_low_fit
+        high_validation_mask = relation_validation_mask & after_low_validation
+        low_fit_mask = relation_fit_mask & after_high_fit
+        low_validation_mask = relation_validation_mask & after_high_validation
+        if int(high_fit_mask.sum()) >= 30 and int(high_validation_mask.sum()) >= 10:
+            relation_weights = class_weights(relation_fit[high_fit_mask], n_class=2, cap=params.max_class_weight)
+            relation_high_booster = _fit_binary_booster(
+                x_fit[high_fit_mask],
+                relation_fit[high_fit_mask],
+                x_validation[high_validation_mask],
+                relation_validation[high_validation_mask],
+                params,
+                relation_weights,
+                scale_name=scale_name,
+                feature_names=feature_names,
+            )
+            relation_high_iteration = _best_iteration(relation_high_booster, params.n_estimators)
+        if int(low_fit_mask.sum()) >= 30 and int(low_validation_mask.sum()) >= 10:
+            relation_weights = class_weights(relation_fit[low_fit_mask], n_class=2, cap=params.max_class_weight)
+            relation_low_booster = _fit_binary_booster(
+                x_fit[low_fit_mask],
+                relation_fit[low_fit_mask],
+                x_validation[low_validation_mask],
+                relation_validation[low_validation_mask],
+                params,
+                relation_weights,
+                scale_name=scale_name,
+                feature_names=feature_names,
+            )
+            relation_low_iteration = _best_iteration(relation_low_booster, params.n_estimators)
+        if relation_high_booster is None and relation_low_booster is None:
+            return {}
+    else:
+        if int(relation_fit_mask.sum()) < 30 or int(relation_validation_mask.sum()) < 10:
+            return {}
+        relation_weights = class_weights(relation_fit[relation_fit_mask], n_class=2, cap=params.max_class_weight)
+        shape_booster = _fit_binary_booster(
+            x_fit[relation_fit_mask],
+            relation_fit[relation_fit_mask],
+            x_validation[relation_validation_mask],
+            relation_validation[relation_validation_mask],
+            params,
+            relation_weights,
+            scale_name=scale_name,
+            feature_names=feature_names,
+        )
+        shape_iteration = _best_iteration(shape_booster, params.n_estimators)
+    calibration_direction = labeled.loc[masks["calibration"], "last_direction"].to_numpy(dtype=np.float64)
+    test_direction = labeled.loc[masks["test"], "last_direction"].to_numpy(dtype=np.float64)
+    calibration_probabilities, calibration_event_positive, calibration_relation_higher = hierarchical_probabilities_v2(
+        event_booster,
+        event_iteration,
+        shape_booster,
+        shape_iteration,
+        relation_high_booster,
+        relation_high_iteration,
+        relation_low_booster,
+        relation_low_iteration,
+        x_calibration,
+        calibration_direction,
+        split_relations=split_relations,
+    )
+    test_probabilities, test_event_positive, test_relation_higher = hierarchical_probabilities_v2(
+        event_booster,
+        event_iteration,
+        shape_booster,
+        shape_iteration,
+        relation_high_booster,
+        relation_high_iteration,
+        relation_low_booster,
+        relation_low_iteration,
+        x_test,
+        test_direction,
+        split_relations=split_relations,
+    )
+    return {
+        "event_booster": event_booster,
+        "shape_booster": shape_booster,
+        "relation_high_booster": relation_high_booster,
+        "relation_low_booster": relation_low_booster,
+        "event_iteration": event_iteration,
+        "shape_iteration": shape_iteration,
+        "relation_high_iteration": relation_high_iteration,
+        "relation_low_iteration": relation_low_iteration,
+        "calibration_probabilities": calibration_probabilities,
+        "test_probabilities": test_probabilities,
+        "calibration_event_positive": calibration_event_positive,
+        "test_event_positive": test_event_positive,
+        "calibration_relation_higher": calibration_relation_higher,
+        "test_relation_higher": test_relation_higher,
     }
 
 
@@ -950,8 +1386,8 @@ def _atr(candles: pd.DataFrame) -> np.ndarray:
     )
 
 
-def _matrix(frame: pd.DataFrame) -> np.ndarray:
-    values = frame.loc[:, list(FEATURE_COLUMNS)].to_numpy(dtype=np.float64)
+def _matrix(frame: pd.DataFrame, feature_names: tuple[str, ...]) -> np.ndarray:
+    values = frame.loc[:, list(feature_names)].to_numpy(dtype=np.float64)
     if values.size == 0 or not np.isfinite(values).all():
         raise SwingError("a model row is missing a feature")
     return values
@@ -967,14 +1403,14 @@ def _encode(labels: pd.Series) -> np.ndarray:
     return index
 
 
-def _require_block(frame: pd.DataFrame, mask: np.ndarray, name: str) -> None:
+def _require_block(frame: pd.DataFrame, mask: np.ndarray, name: str, feature_names: tuple[str, ...]) -> None:
     block = frame.loc[mask]
     if block.empty:
         raise SwingError(f"the {name} block has no labeled rows")
     present = set(block["label"].astype(str))
     if len(present) < 2 and name.endswith("fit"):
         raise SwingError(f"the {name} block has fewer than two classes")
-    _matrix(block)
+    _matrix(block, feature_names)
 
 
 def _block(frame: pd.DataFrame) -> dict:
@@ -1000,8 +1436,9 @@ def _fit_booster(
     weights: np.ndarray,
     *,
     scale_name: str = "micro",
+    feature_names: tuple[str, ...] | None = None,
 ) -> lgb.Booster:
-    names = list(FEATURE_COLUMNS)
+    names = list(feature_names or DEFAULT_FEATURE_COLUMNS)
     tuned = params.boost_settings(scale_name)
     train = lgb.Dataset(x_train, label=y_train, weight=weights, feature_name=names, free_raw_data=False)
     valid = lgb.Dataset(x_valid, label=y_valid, reference=train, feature_name=names, free_raw_data=False)
@@ -1044,31 +1481,64 @@ def _fit_binary_booster(
     weights: np.ndarray,
     *,
     scale_name: str,
+    feature_names: tuple[str, ...] | None = None,
 ) -> lgb.Booster:
-    names = list(FEATURE_COLUMNS)
     tuned = params.boost_settings(scale_name)
-    train = lgb.Dataset(x_train, label=y_train, weight=weights, feature_name=names, free_raw_data=False)
+    settings = {
+        "objective": "binary",
+        "metric": "binary_logloss",
+        "learning_rate": tuned["learning_rate"],
+        "num_leaves": max(15, int(tuned["num_leaves"]) // 2),
+        "min_child_samples": int(tuned["min_child_samples"]),
+        "feature_fraction": 0.9,
+        "bagging_fraction": 0.9,
+        "bagging_freq": 1,
+        "lambda_l2": 1.0,
+        "seed": params.seed,
+        "bagging_seed": params.seed,
+        "feature_fraction_seed": params.seed,
+        "verbosity": -1,
+        "force_col_wise": True,
+        "num_threads": 0,
+    }
+    return _fit_binary_booster_settings(
+        x_train,
+        y_train,
+        x_valid,
+        y_valid,
+        params,
+        weights,
+        feature_names=feature_names,
+        settings=settings,
+        n_estimators=max(80, params.n_estimators // 3),
+    )
+
+
+def _fit_binary_booster_settings(
+    x_train: np.ndarray,
+    y_train: np.ndarray,
+    x_valid: np.ndarray,
+    y_valid: np.ndarray,
+    params: SwingParams,
+    weights: np.ndarray | None,
+    *,
+    feature_names: tuple[str, ...] | None,
+    settings: dict,
+    n_estimators: int,
+) -> lgb.Booster:
+    names = list(feature_names or DEFAULT_FEATURE_COLUMNS)
+    train = lgb.Dataset(
+        x_train,
+        label=y_train,
+        weight=weights,
+        feature_name=names,
+        free_raw_data=False,
+    )
     valid = lgb.Dataset(x_valid, label=y_valid, reference=train, feature_name=names, free_raw_data=False)
     return lgb.train(
-        {
-            "objective": "binary",
-            "metric": "binary_logloss",
-            "learning_rate": tuned["learning_rate"],
-            "num_leaves": max(15, int(tuned["num_leaves"]) // 2),
-            "min_child_samples": int(tuned["min_child_samples"]),
-            "feature_fraction": 0.9,
-            "bagging_fraction": 0.9,
-            "bagging_freq": 1,
-            "lambda_l2": 1.0,
-            "seed": params.seed,
-            "bagging_seed": params.seed,
-            "feature_fraction_seed": params.seed,
-            "verbosity": -1,
-            "force_col_wise": True,
-            "num_threads": 0,
-        },
+        settings,
         train,
-        num_boost_round=max(80, params.n_estimators // 3),
+        num_boost_round=int(n_estimators),
         valid_sets=[valid],
         valid_names=["validation"],
         callbacks=[
@@ -1085,12 +1555,12 @@ def _best_iteration(booster: lgb.Booster, fallback: int) -> int:
     return iteration
 
 
-def _importance(booster: lgb.Booster, iteration: int) -> list[dict]:
+def _importance(booster: lgb.Booster, iteration: int, feature_names: tuple[str, ...]) -> list[dict]:
     gain = booster.feature_importance(importance_type="gain", iteration=iteration).astype(np.float64)
     total = float(gain.sum()) or 1.0
     order = np.argsort(-gain)
     return [
-        {"feature": FEATURE_COLUMNS[int(index)], "gain_share": float(gain[int(index)] / total)}
+        {"feature": feature_names[int(index)], "gain_share": float(gain[int(index)] / total)}
         for index in order
         if gain[int(index)] > 0
     ]

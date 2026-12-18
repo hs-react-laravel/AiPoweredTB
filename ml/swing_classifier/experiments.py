@@ -1,0 +1,338 @@
+"""Train and evaluate swing-classifier roadmap versions in isolation.
+
+Each experiment id (for example ``1.1.2``) maps to a frozen flag profile in
+``configs/swing_classifier/experiments.json``. Artifacts land under
+``models/swing_classifier/experiments/<id>/`` by default so benchmarks do not
+overwrite one another.
+
+Environment variables (optional):
+
+- ``SWING_CLASSIFIER_EXPERIMENT`` — default ``--experiment`` when the CLI omits it.
+- ``SWING_CLASSIFIER_EXPERIMENTS_CONFIG`` — path to a custom experiments manifest.
+- ``SWING_CLASSIFIER_OUTPUT_ROOT`` — overrides ``output_root`` in the manifest.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from ml.swing_classifier.calibrate import SwingError
+from ml.swing_classifier.evaluate import render_report
+from ml.swing_classifier.features_contract import assert_experiment_ready
+from ml.swing_classifier.train import SwingParams, recent_candles, train_swing_classifier
+
+_DEFAULT_MANIFEST = Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "experiments.json"
+
+_SWING_PARAM_KEYS = frozenset(
+    {
+        "event_sampling",
+        "active_development",
+        "maturity_features",
+        "hierarchical",
+        "swing_history_features",
+        "multi_scale_context",
+        "multi_horizon_event",
+        "multi_horizon_variant",
+        "hierarchical_variant",
+        "event_head_class_weight",
+        "retracement_threshold",
+        "max_refresh_bars",
+        "regime_path",
+        "scales",
+        "coverage_quantile",
+        "train_fraction",
+        "calibration_fraction",
+        "validation_fraction",
+        "n_estimators",
+        "learning_rate",
+        "num_leaves",
+        "min_child_samples",
+        "early_stopping_rounds",
+        "max_class_weight",
+        "seed",
+    }
+)
+
+
+def manifest_path() -> Path:
+    raw = os.environ.get("SWING_CLASSIFIER_EXPERIMENTS_CONFIG")
+    return Path(raw) if raw else _DEFAULT_MANIFEST
+
+
+def load_manifest(path: Path | None = None) -> dict[str, Any]:
+    location = path or manifest_path()
+    if not location.is_file():
+        raise SwingError(f"experiments manifest not found: {location}")
+    return json.loads(location.read_text(encoding="utf-8"))
+
+
+def output_root(manifest: dict[str, Any] | None = None) -> Path:
+    data = manifest or load_manifest()
+    override = os.environ.get("SWING_CLASSIFIER_OUTPUT_ROOT")
+    root = override or data.get("output_root") or "models/swing_classifier/experiments"
+    return Path(root)
+
+
+def experiment_ids(manifest: dict[str, Any] | None = None) -> tuple[str, ...]:
+    data = manifest or load_manifest()
+    versions = data.get("versions") or {}
+    return tuple(sorted(str(key) for key in versions))
+
+
+def experiment_spec(experiment_id: str, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
+    data = manifest or load_manifest()
+    versions = data.get("versions") or {}
+    if experiment_id not in versions:
+        known = ", ".join(sorted(versions))
+        raise SwingError(f"unknown experiment {experiment_id!r}; choose from: {known}")
+    spec = dict(versions[experiment_id])
+    spec["experiment_id"] = experiment_id
+    return spec
+
+
+def swing_params_for_experiment(
+    experiment_id: str,
+    *,
+    base: SwingParams | None = None,
+    manifest: dict[str, Any] | None = None,
+    regime_path: str | None = None,
+) -> tuple[SwingParams, int | None]:
+    """Build ``SwingParams`` and optional ``training_days`` for one roadmap version."""
+
+    spec = experiment_spec(experiment_id, manifest)
+    params = base or SwingParams()
+    training_days = spec.get("training_days")
+    if training_days is not None:
+        training_days = int(training_days)
+    overrides: dict[str, Any] = {"experiment_id": experiment_id}
+    for key in _SWING_PARAM_KEYS:
+        if key in spec:
+            overrides[key] = spec[key]
+    if regime_path is not None:
+        overrides["regime_path"] = regime_path
+    merged = params.to_dict()
+    merged.update(overrides)
+    swing_params = SwingParams.from_dict(merged)
+    assert_experiment_ready(swing_params)
+    return swing_params, training_days
+
+
+def default_output_dir(experiment_id: str, manifest: dict[str, Any] | None = None) -> Path:
+    return output_root(manifest) / experiment_id
+
+
+def train_experiment(
+    experiment_id: str,
+    candles,
+    *,
+    symbol: str | None = None,
+    timeframe: str | None = None,
+    regime_path: str | None = "models/regime_detector",
+    manifest: dict[str, Any] | None = None,
+    swing_params: SwingParams | None = None,
+    training_days: int | None = None,
+):
+    """Fit one version and attach ``experiment_id`` to the report."""
+
+    base = swing_params or SwingParams()
+    params, preset_days = swing_params_for_experiment(
+        experiment_id,
+        base=base,
+        manifest=manifest,
+        regime_path=regime_path,
+    )
+    days = training_days if training_days is not None else preset_days
+    window = candles
+    if days is not None:
+        window = recent_candles(candles, days)
+    classifier = train_swing_classifier(
+        window,
+        swing_params=params,
+        symbol=symbol,
+        timeframe=timeframe,
+        training_days=days,
+    )
+    classifier.report["experiment"] = {
+        "id": experiment_id,
+        "title": experiment_spec(experiment_id, manifest).get("title", ""),
+        "manifest": str(manifest_path()),
+        "swing_params": params.to_dict(),
+    }
+    return classifier
+
+
+def load_evaluation_report(directory: str | Path) -> dict[str, Any]:
+    path = Path(directory)
+    json_path = path / "swing_report.json"
+    if not json_path.is_file():
+        raise SwingError(f"no swing_report.json under {path}")
+    return json.loads(json_path.read_text(encoding="utf-8"))
+
+
+def summarize_gate(report: dict[str, Any]) -> str:
+    gate = report.get("gate") or {}
+    lines = [
+        f"experiment {report.get('experiment', {}).get('id', '?')}: "
+        f"gate {'PASS' if gate.get('passed') else 'FAIL'}",
+    ]
+    for row in gate.get("scales") or []:
+        lines.append(
+            f"  {row['scale']}: log_loss={row['log_loss']:.4f} "
+            f"baseline={row['baseline_log_loss']:.4f} skill={row['skill']:.4f}"
+        )
+    return "\n".join(lines)
+
+
+def compare_reports(*directories: str | Path) -> str:
+    rows: list[str] = []
+    header = f"{'experiment':<10} {'scale':<14} {'skill':>8} {'log_loss':>10} {'bal_acc':>8} {'no_sw_recall':>12}"
+    rows.append(header)
+    rows.append("-" * len(header))
+    horizon_header = (
+        f"{'experiment':<10} {'scale':<14} {'horizon':>7} "
+        f"{'event_loss':>11} {'event_skill':>11} {'no_sw_auc':>10}"
+    )
+    horizon_rows: list[str] = []
+    for directory in directories:
+        report = load_evaluation_report(directory)
+        exp_id = str(report.get("experiment", {}).get("id", Path(directory).name))
+        for scale in report.get("scales") or []:
+            name = scale.get("name", "?")
+            test = scale.get("test") or {}
+            per_class = test.get("per_class") or {}
+            no_swing = per_class.get("no_swing", {})
+            recall = no_swing.get("recall")
+            recall_s = f"{recall:.4f}" if recall is not None else "n/a"
+            bal = test.get("balanced_accuracy")
+            bal_s = f"{bal:.4f}" if bal is not None else "n/a"
+            rows.append(
+                f"{exp_id:<10} {name:<14} {test.get('skill', float('nan')):>8.4f} "
+                f"{test.get('log_loss', float('nan')):>10.4f} {bal_s:>8} {recall_s:>12}"
+            )
+            mh = scale.get("multi_horizon") or {}
+            for block in mh.get("horizon_metrics_calibrated") or mh.get("horizon_metrics") or []:
+                horizon_rows.append(
+                    f"{exp_id:<10} {name:<14} {int(block.get('horizon', 0)):>7} "
+                    f"{block.get('log_loss', float('nan')):>11.4f} "
+                    f"{block.get('skill', float('nan')):>11.4f} "
+                    f"{block.get('pr_auc', block.get('no_sw_pr_auc', float('nan'))):>10.4f}"
+                )
+    body = "\n".join(rows)
+    if horizon_rows:
+        body += "\n\n" + horizon_header + "\n" + "-" * len(horizon_header) + "\n" + "\n".join(horizon_rows)
+    return body
+
+
+def list_experiments(manifest: dict[str, Any] | None = None) -> str:
+    data = manifest or load_manifest()
+    root = output_root(data)
+    lines = [f"Manifest: {manifest_path()}", f"Output root: {root}", ""]
+    for exp_id in experiment_ids(data):
+        spec = experiment_spec(exp_id, data)
+        days = spec.get("training_days")
+        days_s = "full history" if days is None else f"{days}d"
+        flags = []
+        if spec.get("active_development"):
+            flags.append("active")
+        if spec.get("hierarchical"):
+            flags.append("hier")
+        if spec.get("swing_history_features"):
+            flags.append("history")
+        if spec.get("multi_scale_context"):
+            flags.append("multi-scale")
+        if spec.get("multi_horizon_event"):
+            flags.append("multi-horizon")
+        flag_s = ", ".join(flags) if flags else "baseline structure only"
+        lines.append(f"  {exp_id}  [{days_s}; {flag_s}]  {spec.get('title', '')}")
+    return "\n".join(lines)
+
+
+def _train_cli(args: argparse.Namespace) -> None:
+    from feature_store import FeatureStore
+
+    experiment_id = args.experiment or os.environ.get("SWING_CLASSIFIER_EXPERIMENT")
+    if not experiment_id:
+        raise SwingError("set --experiment or SWING_CLASSIFIER_EXPERIMENT")
+
+    store = FeatureStore(args.root)
+    candles = store.read(args.exchange, args.market, args.symbol, args.timeframe)
+    if candles.empty:
+        raise SwingError(f"no candles stored for {args.symbol} {args.timeframe}")
+
+    classifier = train_experiment(
+        experiment_id,
+        candles,
+        symbol=args.symbol,
+        timeframe=args.timeframe,
+        regime_path=args.regime,
+        training_days=args.days,
+    )
+    out = Path(args.output) if args.output else default_output_dir(experiment_id)
+    path = classifier.save(out)
+    print(summarize_gate(classifier.report))
+    print(f"saved {path}")
+
+
+def _show_cli(args: argparse.Namespace) -> None:
+    report = load_evaluation_report(args.directory)
+    if args.markdown:
+        print(render_report(report))
+    else:
+        print(summarize_gate(report))
+        series = report.get("series") or {}
+        print(
+            f"bars={series.get('rows')} "
+            f"{series.get('first_open_time_utc')} .. {series.get('last_open_time_utc')}"
+        )
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Swing classifier experiment runner")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    list_parser = sub.add_parser("list", help="List roadmap experiment ids and flags")
+    list_parser.set_defaults(command="list")
+
+    train_parser = sub.add_parser("train", help="Train one experiment version")
+    train_parser.add_argument("experiment", nargs="?", default=None, help="Roadmap id, e.g. 1.1.2")
+    train_parser.add_argument("--exchange", default="binance")
+    train_parser.add_argument("--market", default="usdm")
+    train_parser.add_argument("--symbol", default="BTCUSDT")
+    train_parser.add_argument("--timeframe", default="15m")
+    train_parser.add_argument("--root", default=None)
+    train_parser.add_argument("--regime", default="models/regime_detector")
+    train_parser.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Override training-day window from the manifest",
+    )
+    train_parser.add_argument("--output", default=None, help="Override output directory")
+    train_parser.set_defaults(command="train")
+
+    show_parser = sub.add_parser("show", help="Print evaluation summary from a saved run")
+    show_parser.add_argument("directory", help="Experiment output directory")
+    show_parser.add_argument("--markdown", action="store_true", help="Print full swing_report.md")
+    show_parser.set_defaults(command="show")
+
+    compare_parser = sub.add_parser("compare", help="Compare test metrics across saved runs")
+    compare_parser.add_argument("directories", nargs="+", help="Experiment output directories")
+    compare_parser.set_defaults(command="compare")
+
+    args = parser.parse_args(argv)
+    if args.command == "list":
+        print(list_experiments())
+    elif args.command == "train":
+        _train_cli(args)
+    elif args.command == "show":
+        _show_cli(args)
+    elif args.command == "compare":
+        print(compare_reports(*args.directories))
+
+
+if __name__ == "__main__":
+    main()
