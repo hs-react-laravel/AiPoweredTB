@@ -24,23 +24,23 @@
     "last_confirmed_low": 45620.9
   },
   "probabilities": {
-    "HIGH": 0.8702209080824155,
+    "HIGH": 0.8825838024588061,
     "LOW": 0.0,
-    "NO_EVENT": 0.12977909191758452
+    "NO_EVENT": 0.117416197541194
   },
   "structure_probabilities": {
     "HH": 0.0,
     "HL": 0.0,
-    "LH": 0.8702209080824155,
+    "LH": 0.8825838024588061,
     "LL": 0.0,
-    "NO_EVENT": 0.12977909191758452
+    "NO_EVENT": 0.117416197541194
   },
   "structure_probabilities_pre_reconcile": {
-    "HH": 0.10501067031233258,
+    "HH": 0.10634386788961098,
     "HL": 0.0,
-    "LH": 0.7788384272048743,
+    "LH": 0.7887264271686162,
     "LL": 0.0,
-    "NO_EVENT": 0.11615090248279314
+    "NO_EVENT": 0.10492970494177278
   },
   "primary_scenario": {
     "outcome": "HIGH",
@@ -57,9 +57,9 @@
       "q90": 50225.19208943676
     },
     "pivot_bars": {
-      "q10": 1.0,
-      "q50": 13.0,
-      "q90": 83.0
+      "q10": 4.0654666201737655,
+      "q50": 16.065466620173765,
+      "q90": 86.06546662017377
     },
     "confirmation_bars": {
       "q10": 4.0,
@@ -67,9 +67,9 @@
       "q90": 114.0
     },
     "pivot_timing": {
-      "future": 0.5745019133861845,
-      "existing": 0.30934718413102236,
-      "none": 0.11615090248279314
+      "future": 0.5817956917878477,
+      "existing": 0.3132746032703795,
+      "none": 0.10492970494177278
     }
   },
   "alternates": {
@@ -101,8 +101,8 @@
   "fusion": {
     "classifier_event_probability": 0.8726278999761865,
     "survival_event_probability": 0.8950702950582272,
-    "classifier_weight": 0.5,
-    "fused_event_probability": 0.8838490975172069
+    "classifier_weight": 0.0,
+    "fused_event_probability": 0.8950702950582272
   },
   "duration_manifest": {
     "pivot": {
@@ -121,8 +121,18 @@
       "artifacts": []
     }
   },
-  "structural_consistency": true,
-  "joint_confidence": null,
+  "structural_consistency": false,
+  "joint_confidence": 0.4082966334019308,
   "model_version": "joint_swing_v1",
+  "magnitude_duration_dependency": {
+    "supported": true,
+    "samples": 12684,
+    "linear_slope": -9.42853310161955,
+    "linear_intercept": 68.36436968144935,
+    "correlation": -0.388097957195333
+  },
+  "consistency_violations": [
+    "confirmation precedes pivot for some quantiles"
+  ],
   "inference_days": 360
 }

@@ -17,17 +17,123 @@ from ml.joint_swing.fusion_train import family_log_loss
 from ml.joint_swing.labels import joint_success_row
 
 
+FAMILY_LABELS = ("HIGH", "LOW", "NO_EVENT")
+
+
+def normalized_family_probs(probabilities: Mapping[str, float]) -> dict[str, float]:
+    total = sum(float(probabilities.get(key, 0.0)) for key in FAMILY_LABELS)
+    if total <= 1e-15:
+        return {key: 1.0 / len(FAMILY_LABELS) for key in FAMILY_LABELS}
+    return {key: float(probabilities.get(key, 0.0)) / total for key in FAMILY_LABELS}
+
+
 def multiclass_log_loss(
     probabilities: Mapping[str, float],
     label: str,
 ) -> float:
-    probability = float(probabilities[label])
+    probs = normalized_family_probs(probabilities)
+    probability = float(probs[label])
     return -math.log(max(probability, 1e-15))
+
+
+def multiclass_brier_score(
+    probabilities: Mapping[str, float],
+    label: str,
+) -> float:
+    probs = normalized_family_probs(probabilities)
+    return float(
+        sum(
+            (probs[key] - (1.0 if key == label else 0.0)) ** 2
+            for key in FAMILY_LABELS
+        )
+    )
 
 
 def brier_score(probability: float, outcome: int) -> float:
     probability = float(probability)
     return (probability - float(outcome)) ** 2
+
+
+def marginal_family_distribution(frame: pd.DataFrame) -> dict[str, float]:
+    counts: dict[str, int] = {key: 0 for key in FAMILY_LABELS}
+    for value in frame["realized_family"].astype(str):
+        if value in counts:
+            counts[value] += 1
+    total = sum(counts.values())
+    if total == 0:
+        return {key: 1.0 / len(FAMILY_LABELS) for key in FAMILY_LABELS}
+    return {key: counts[key] / total for key in FAMILY_LABELS}
+
+
+def benchmark_log_loss(frame: pd.DataFrame, partition: str) -> dict[str, float | None]:
+    subset = frame.loc[frame["partition"] == partition]
+    train = frame.loc[frame["partition"] == "train"]
+    marginal = marginal_family_distribution(train if len(train) >= 30 else frame)
+    uniform = {key: 1.0 / len(FAMILY_LABELS) for key in FAMILY_LABELS}
+
+    marginal_losses: list[float] = []
+    uniform_losses: list[float] = []
+    for _, row in subset.iterrows():
+        label = str(row["realized_family"])
+        if label not in FAMILY_LABELS:
+            continue
+        marginal_losses.append(multiclass_log_loss(marginal, label))
+        uniform_losses.append(multiclass_log_loss(uniform, label))
+
+    return {
+        "uniform_log_loss": float(np.mean(uniform_losses)) if uniform_losses else None,
+        "marginal_log_loss": float(np.mean(marginal_losses)) if marginal_losses else None,
+    }
+
+
+def realized_family_from_row(row: pd.Series) -> str:
+    return str(row.get("realized_family", ""))
+
+
+def predicted_family_from_forecast(forecast: dict) -> str:
+    probs = forecast.get("probabilities", {})
+    return max(FAMILY_LABELS, key=lambda key: float(probs.get(key, 0.0)))
+
+
+def confidence_benchmarks(
+    frame: pd.DataFrame,
+    *,
+    partition: str,
+    classifier_weight: float,
+    confidence: JointConfidenceModel,
+) -> dict[str, float | None]:
+    subset = frame.loc[frame["partition"] == partition]
+    cal_train = frame.loc[frame["partition"].isin(("train", "validation", "calibration"))]
+    outcomes: list[float] = []
+    model_scores: list[float] = []
+    for _, row in subset.iterrows():
+        if str(row["realized_family"]) not in FAMILY_LABELS:
+            continue
+        success = joint_success_for_row(row, classifier_weight=classifier_weight)
+        outcomes.append(1.0 if success else 0.0)
+        model_scores.append(confidence.predict_row(row, classifier_weight))
+
+    if not outcomes:
+        return {}
+
+    constant = float(
+        np.mean(
+            [
+                joint_success_for_row(row, classifier_weight=classifier_weight)
+                for _, row in cal_train.iterrows()
+                if str(row["realized_family"]) in FAMILY_LABELS
+            ]
+        )
+    )
+    model_brier = float(np.mean([(s - o) ** 2 for s, o in zip(model_scores, outcomes)]))
+    constant_brier = float(np.mean([(constant - o) ** 2 for o in outcomes]))
+    return {
+        "confidence_brier": model_brier,
+        "constant_baseline_brier": constant_brier,
+        "confidence_skill_vs_constant": 1.0
+        - model_brier / max(constant_brier, 1e-12),
+        "constant_positive_rate": constant,
+    }
 
 
 def fused_families(
@@ -121,7 +227,7 @@ def evaluate_partition(
         family_correct.append(predicted == realized)
         probs = fused_families(row, classifier_weight=classifier_weight)
         log_losses.append(multiclass_log_loss(probs, realized))
-        briers.append(brier_score(probs[realized], 1))
+        briers.append(multiclass_brier_score(probs, realized))
         if confidence is not None:
             confidence_pairs.append(
                 (
@@ -144,7 +250,7 @@ def evaluate_partition(
         else None,
         "family_accuracy": float(np.mean(family_correct)) if family_correct else None,
         "family_log_loss": float(np.mean(log_losses)) if log_losses else None,
-        "family_brier": float(np.mean(briers)) if briers else None,
+        "family_multiclass_brier": float(np.mean(briers)) if briers else None,
         "historical_majority_accuracy": float(np.mean(majority_hits))
         if majority_hits
         else None,
@@ -176,7 +282,7 @@ def run_full_evaluation(
     train = frame.loc[frame["partition"] == "train"]
     majority = historical_majority_baseline(train if len(train) >= 30 else frame)
 
-    return {
+    report = {
         "fusion_classifier_weight": classifier_weight,
         "oof_rows": int(frame["oof"].sum()) if "oof" in frame.columns else None,
         "individual_models_test": compare_individual_models(frame, "test"),
@@ -201,7 +307,19 @@ def run_full_evaluation(
             majority_baseline=majority,
             confidence=confidence,
         ),
+        "probabilistic_benchmarks_test": benchmark_log_loss(frame, "test"),
     }
+
+    if confidence is not None:
+        conf_benchmarks = confidence_benchmarks(
+            frame,
+            partition="test",
+            classifier_weight=classifier_weight,
+            confidence=confidence,
+        )
+        if conf_benchmarks:
+            report["confidence_benchmarks_test"] = conf_benchmarks
+    return report
 
 
 def prefix_invariance_report(frame: pd.DataFrame) -> dict:

@@ -13,6 +13,7 @@ from ml.joint_swing.adapters import load_duration_bundle, predict_magnitude_quan
 from ml.joint_swing.config import SCALES
 from ml.joint_swing.labels import attach_classifier_labels
 from ml.joint_swing.oof import generate_classifier_oof, merge_classifier_predictions
+from ml.joint_swing.oof_models import generate_duration_oof, generate_magnitude_oof
 from ml.structure_forecast.dataset import chronological_masks, prepare_dataset
 from ml.swing_classifier.calibrate import CLASSES
 from ml.swing_duration.dataset import prepare_duration_dataset
@@ -36,6 +37,8 @@ def build_joint_dataset(
     scale: str,
     *,
     include_non_oof: bool = False,
+    use_oof_week11_12: bool = True,
+    on_progress=None,
 ) -> pd.DataFrame:
     from ml.swing_magnitude.model import QuantileModel
     from ml.joint_swing.adapters import magnitude_model_path
@@ -57,13 +60,32 @@ def build_joint_dataset(
     structure = attach_classifier_labels(structure, scale, classifier, candles)
     masks = chronological_masks(structure)
 
-    high_model = QuantileModel.load(
-        magnitude_model_path(magnitude_root, scale, "high", target=MAGNITUDE_TARGET)
-    )
-    low_model = QuantileModel.load(
-        magnitude_model_path(magnitude_root, scale, "low", target=MAGNITUDE_TARGET)
-    )
-    duration_bundle = load_duration_bundle(duration_root, scale)
+    magnitude_oof_high: dict[int, dict[str, float]] = {}
+    magnitude_oof_low: dict[int, dict[str, float]] = {}
+    duration_oof_pivot: dict[int, dict[str, float]] = {}
+    duration_oof_survival: dict[int, float] = {}
+
+    if use_oof_week11_12:
+        if on_progress:
+            on_progress("  Week 11 magnitude OOF ...")
+        magnitude_oof_high, magnitude_oof_low = generate_magnitude_oof(
+            structure,
+            on_progress=on_progress,
+        )
+        if on_progress:
+            on_progress("  Week 12 duration OOF ...")
+        duration_oof_pivot, duration_oof_survival = generate_duration_oof(
+            duration,
+            on_progress=on_progress,
+        )
+    else:
+        high_model = QuantileModel.load(
+            magnitude_model_path(magnitude_root, scale, "high", target=MAGNITUDE_TARGET)
+        )
+        low_model = QuantileModel.load(
+            magnitude_model_path(magnitude_root, scale, "low", target=MAGNITUDE_TARGET)
+        )
+        duration_bundle = load_duration_bundle(duration_root, scale)
 
     rows = []
     for position, idx in enumerate(structure.index):
@@ -85,10 +107,20 @@ def build_joint_dataset(
 
         row_frame = structure.loc[[idx]]
         dur_frame = duration.loc[[idx]]
-        delta_high = predict_magnitude_quantiles(high_model, row_frame)
-        delta_low = predict_magnitude_quantiles(low_model, row_frame)
-        pivot = duration_bundle.pivot_predict(dur_frame)
-        survival_event = duration_bundle.survival_event_predict(dur_frame)
+        if use_oof_week11_12:
+            if bar not in magnitude_oof_high or bar not in magnitude_oof_low:
+                continue
+            if bar not in duration_oof_pivot or bar not in duration_oof_survival:
+                continue
+            delta_high = magnitude_oof_high[bar]
+            delta_low = magnitude_oof_low[bar]
+            pivot = duration_oof_pivot[bar]
+            survival_event = duration_oof_survival[bar]
+        else:
+            delta_high = predict_magnitude_quantiles(high_model, row_frame)
+            delta_low = predict_magnitude_quantiles(low_model, row_frame)
+            pivot = duration_bundle.pivot_predict(dur_frame)
+            survival_event = duration_bundle.survival_event_predict(dur_frame)
 
         partition = _partition_name(masks, position)
         realized_family = str(structure.loc[idx, "realized_family"])
@@ -123,6 +155,14 @@ def build_joint_dataset(
                 "pred_pivot_q90": pivot["q90"],
                 "pred_pivot_q50": pivot["q50"],
                 **{f"p_{name}": raw_probs[name] for name in CLASSES},
+                "has_swing": float(structure.loc[idx, "has_swing"]),
+                "bars_since_swing": float(structure.loc[idx, "bars_since_swing"])
+                if pd.notna(structure.loc[idx, "bars_since_swing"])
+                else np.nan,
+                "last_direction": float(structure.loc[idx, "last_direction"]),
+                "pivot_is_future": bool(structure.loc[idx, "pivot_is_future"]),
+                "pivot_is_existing": bool(structure.loc[idx, "pivot_is_existing"]),
+                "oof_week11_12": bool(use_oof_week11_12),
             }
         )
 

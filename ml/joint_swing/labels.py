@@ -5,9 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ml.swing_classifier.calibrate import CLASSES
-
-
 from ml.joint_swing.config import STRUCTURE_TO_FAMILY
 
 

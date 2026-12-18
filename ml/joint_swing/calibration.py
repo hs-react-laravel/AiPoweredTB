@@ -136,10 +136,15 @@ class JointConfidenceModel:
         self.weights = weights
         self.bias = bias
         calibrated = self.predict_proba(x)
+        constant = float(np.mean(y))
+        constant_brier = float(np.mean((constant - y) ** 2))
+        model_brier = float(np.mean((calibrated - y) ** 2))
         self.training_info = {
             "samples": int(len(y)),
-            "positive_rate": float(np.mean(y)),
-            "brier_score": float(np.mean((calibrated - y) ** 2)),
+            "positive_rate": constant,
+            "brier_score": model_brier,
+            "constant_baseline_brier": constant_brier,
+            "skill_vs_constant": 1.0 - model_brier / max(constant_brier, 1e-12),
         }
         return self
 

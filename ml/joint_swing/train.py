@@ -33,6 +33,8 @@ from ml.joint_swing.evaluate import (
     save_evaluation,
 )
 from ml.joint_swing.fusion_train import optimize_fusion_weight, save_fusion_model
+from ml.joint_swing.pivot_classifier import PivotTimingClassifier
+from ml.joint_swing.production_eval import evaluate_production_on_partition
 from ml.joint_swing.predictor import JointSwingPredictor
 from ml.joint_swing.progress import log, timed_step
 from ml.joint_swing.visualize import print_forecast_summary
@@ -117,6 +119,27 @@ def build_parser() -> argparse.ArgumentParser:
             "Allow inference when Week 12 duration targets are not "
             "deployment-approved (baselines / abstain)"
         ),
+    )
+    parser.add_argument(
+        "--full-history",
+        action="store_true",
+        help="Prepare/evaluate on all candles in the feature store (omit --days window)",
+    )
+    parser.add_argument(
+        "--frozen-week11-12",
+        action="store_true",
+        help="Prepare using deployed magnitude/duration models (no Week 11/12 OOF)",
+    )
+    parser.add_argument(
+        "--production-eval",
+        action="store_true",
+        help="Evaluate mode also replays JointSwingPredictor on the untouched test partition",
+    )
+    parser.add_argument(
+        "--production-eval-max-rows",
+        type=int,
+        default=250,
+        help="Cap production replay rows (strided sample when test partition is larger)",
     )
     return parser
 
@@ -242,6 +265,8 @@ def _load_candles(args: argparse.Namespace) -> pd.DataFrame:
     )
     if candles.empty:
         raise ValueError("No historical candles found")
+    if args.full_history:
+        return candles
     if args.days is not None:
         candles = filter_recent_candles(candles, args.days)
     return candles
@@ -289,6 +314,8 @@ def mode_prepare(args: argparse.Namespace) -> None:
                 args.magnitude,
                 args.duration,
                 scale,
+                use_oof_week11_12=not args.frozen_week11_12,
+                on_progress=log,
             )
             path = _artifact_path(args, scale, "joint_dataset.parquet")
             _ensure_artifact(path, force=args.force)
@@ -343,11 +370,22 @@ def mode_train(args: argparse.Namespace) -> None:
             log(f"  Wrote {path}")
 
         with timed_step(f"Fit magnitude-duration dependency ({scale})"):
-            dependency = fit_magnitude_duration_dependency(frame)
+            dependency = fit_magnitude_duration_dependency(
+                frame,
+                exclude_partitions=("test",),
+            )
             path = _artifact_path(args, scale, "dependency.json")
             _ensure_artifact(path, force=args.force)
             save_dependency(dependency, path)
             log(f"  {dependency}")
+            log(f"  Wrote {path}")
+
+        with timed_step(f"Train pivot timing classifier ({scale})"):
+            pivot_model = PivotTimingClassifier().fit(frame)
+            path = _artifact_path(args, scale, "pivot_classifier.json")
+            _ensure_artifact(path, force=args.force)
+            pivot_model.save(path)
+            log(f"  {pivot_model.training_info}")
             log(f"  Wrote {path}")
 
 
@@ -402,6 +440,31 @@ def mode_evaluate(args: argparse.Namespace) -> None:
                 confidence=confidence,
             )
             report["leakage_checks"] = prefix_invariance_report(frame)
+            report["final_validation_partition"] = "test"
+            report["dataset_oof_week11_12"] = bool(
+                frame["oof_week11_12"].iloc[0]
+            ) if "oof_week11_12" in frame.columns and len(frame) else None
+
+            if args.production_eval:
+                with timed_step(f"Production pipeline replay ({scale})"):
+                    candles = _load_candles(args)
+                    predictor = JointSwingPredictor.load(
+                        classifier=args.classifier,
+                        magnitude=args.magnitude,
+                        duration=args.duration,
+                        joint_model=args.joint_model,
+                        on_progress=log,
+                    )
+                    report["production_test"] = evaluate_production_on_partition(
+                        predictor,
+                        candles,
+                        frame,
+                        scale,
+                        partition="test",
+                        research_mode=args.research,
+                        max_rows=args.production_eval_max_rows,
+                    )
+
             eval_path = args.output / f"{scale}_evaluation.json"
             eval_path.parent.mkdir(parents=True, exist_ok=True)
             save_evaluation(report, eval_path)

@@ -16,6 +16,7 @@ from ml.joint_swing.adapters import (
     load_magnitude_model,
     magnitude_model_path,
     predict_magnitude_quantiles,
+    validate_duration_deployment,
 )
 from ml.joint_swing.artifacts import load_scale_artifacts
 from ml.joint_swing.config import (
@@ -122,6 +123,7 @@ class JointSwingPredictor:
                     "classifier_weight": self.classifier_fusion_weight,
                     "dependency": {"supported": False},
                     "confidence": None,
+                    "pivot_classifier": None,
                 }
         return self._joint_artifacts[scale]
 
@@ -191,6 +193,7 @@ class JointSwingPredictor:
         symbol: str,
         timeframe: str,
         research_mode: bool = False,
+        bar_index: int | None = None,
     ) -> dict[str, Any]:
         if scale not in SCALES:
             raise ValueError(f"Unknown scale: {scale}")
@@ -203,6 +206,7 @@ class JointSwingPredictor:
             structure_frame=structure_frame,
             duration_frame=duration_frame,
             scale=scale,
+            bar_index=bar_index,
         )
 
         classification = classification_from_row(aligned.classifier_row, scale)
@@ -294,11 +298,19 @@ class JointSwingPredictor:
         probabilities = family_probabilities_from_structure(structure_probs)
 
         primary_outcome = select_primary_outcome(probabilities)
-        pivot_timing = pivot_timing_probabilities(
-            decision_row,
-            primary_outcome=primary_outcome,
-            event_probability=fused_event,
-        )
+        pivot_model = joint_artifacts.get("pivot_classifier")
+        if pivot_model is not None:
+            pivot_timing = pivot_model.pivot_timing(
+                decision_row,
+                primary_outcome=primary_outcome,
+                event_probability=fused_event,
+            )
+        else:
+            pivot_timing = pivot_timing_probabilities(
+                decision_row,
+                primary_outcome=primary_outcome,
+                event_probability=fused_event,
+            )
         pivot_status = infer_pivot_status_causal(decision_row)
 
         if primary_outcome == "HIGH":
@@ -397,6 +409,27 @@ class JointSwingPredictor:
 
         return forecast
 
+    def forecast_at_bar(
+        self,
+        candles: pd.DataFrame,
+        context: InferenceContext,
+        scale: str,
+        *,
+        bar_index: int,
+        symbol: str = "BTCUSDT",
+        timeframe: str = "15m",
+        research_mode: bool = False,
+    ) -> dict[str, Any]:
+        return self._forecast_scale(
+            candles,
+            context,
+            scale,
+            symbol=symbol,
+            timeframe=timeframe,
+            research_mode=research_mode,
+            bar_index=bar_index,
+        )
+
     def predict_scale(
         self,
         candles: pd.DataFrame,
@@ -431,6 +464,13 @@ class JointSwingPredictor:
         scale_list = list(scales)
         if not scale_list:
             raise ValueError("No scales requested")
+
+        if not research_mode:
+            validate_duration_deployment(
+                self.duration_root,
+                scale_list,
+                research=False,
+            )
 
         self._emit(
             f"Shared feature pipeline for {len(candles):,} candles "

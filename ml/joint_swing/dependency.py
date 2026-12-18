@@ -9,10 +9,18 @@ import numpy as np
 import pandas as pd
 
 
-def fit_magnitude_duration_dependency(frame: pd.DataFrame) -> dict:
-    events = frame.loc[
-        frame["realized_family"].isin(("HIGH", "LOW"))
-        & np.isfinite(frame["realized_pivot_bars"])
+def fit_magnitude_duration_dependency(
+    frame: pd.DataFrame,
+    *,
+    exclude_partitions: tuple[str, ...] = ("test",),
+) -> dict:
+    subset = frame
+    if "partition" in frame.columns and exclude_partitions:
+        subset = frame.loc[~frame["partition"].isin(exclude_partitions)]
+
+    events = subset.loc[
+        subset["realized_family"].isin(("HIGH", "LOW"))
+        & np.isfinite(subset["realized_pivot_bars"])
     ].copy()
     if len(events) < 30:
         return {

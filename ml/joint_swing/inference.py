@@ -91,9 +91,16 @@ def align_decision_rows(
     structure_frame: pd.DataFrame,
     duration_frame: pd.DataFrame,
     scale: str,
+    bar_index: int | None = None,
 ) -> AlignedDecision:
-    bar_index = decision_bar_index(candles)
-    open_time_ms = decision_open_time_ms(candles)
+    if bar_index is None:
+        bar_index = decision_bar_index(candles)
+    else:
+        bar_index = int(bar_index)
+
+    if bar_index < 0 or bar_index >= len(candles):
+        raise ValueError(f"bar_index {bar_index} outside candle range [0, {len(candles)})")
+    open_time_ms = int(candles.iloc[bar_index]["open_time_ms"])
 
     scale_classifier = classifier_frame.loc[
         classifier_frame["scale"] == scale

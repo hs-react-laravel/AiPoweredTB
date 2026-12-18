@@ -9,6 +9,7 @@ from ml.joint_swing.calibration import JointConfidenceModel
 from ml.joint_swing.config import DEFAULT_CLASSIFIER_FUSION_WEIGHT
 from ml.joint_swing.dependency import load_dependency
 from ml.joint_swing.fusion_train import load_fusion_model
+from ml.joint_swing.pivot_classifier import PivotTimingClassifier
 
 
 def scale_dir(joint_root: Path, scale: str) -> Path:
@@ -43,6 +44,13 @@ def load_scale_artifacts(
         else None
     )
 
+    pivot_path = root / "pivot_classifier.json"
+    pivot_classifier = (
+        PivotTimingClassifier.load(pivot_path)
+        if pivot_path.is_file()
+        else None
+    )
+
     manifest_path = Path(joint_root) / "manifest.json"
     manifest = {}
     if manifest_path.is_file():
@@ -53,6 +61,7 @@ def load_scale_artifacts(
         "fusion": fusion_report,
         "dependency": dependency,
         "confidence": confidence,
+        "pivot_classifier": pivot_classifier,
         "manifest": manifest,
     }
 
