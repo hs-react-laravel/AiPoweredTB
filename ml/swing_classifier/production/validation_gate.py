@@ -31,8 +31,11 @@ def validate_release(directory: Path, *, candles: Any | None = None) -> dict[str
     for scale, spec in (manifest.get("scales") or {}).items():
         model_file = path / f"{scale}.txt"
         results.append(_check(f"{scale} booster present", model_file.is_file(), str(model_file)))
-        if spec.get("architecture") == "hierarchical":
+        if spec.get("architecture") in ("hierarchical", "staged"):
             results.append(_check(f"{scale} event head present", (path / f"{scale}_event.txt").is_file()))
+            if spec.get("architecture") == "staged":
+                has_direction = (path / f"{scale}_direction.txt").is_file()
+                results.append(_check(f"{scale} direction head present", has_direction))
 
     try:
         classifier = SwingClassifier.load(path)

@@ -16,8 +16,8 @@ from ml.swing_classifier.production.validation_gate import validate_release
 def release_dir(tmp_path_factory):
     spec = load_release_spec()
     root = Path("models/swing_classifier/experiments")
-    if not (root / "1.1.4").is_dir():
-        pytest.skip("experiment artifacts not available")
+    if not (root / "1.2.0-G").is_dir():
+        pytest.skip("experiment 1.2.0-G artifacts not available")
     out = tmp_path_factory.mktemp("release_120")
     spec = dict(spec)
     spec["release_root"] = str(out).replace("\\", "/")

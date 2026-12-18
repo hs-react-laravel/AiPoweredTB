@@ -1,34 +1,44 @@
 {
   "version": "1.2.0",
-  "title": "Validated per-scale ensemble from experiments 1.1.0–1.1.6",
+  "title": "Integrated staged classifier (experiment 1.2.0-G)",
+  "unified_source_experiment": "1.2.0-G",
   "experiments_root": "models/swing_classifier/experiments",
   "release_root": "models/swing_classifier/releases/1.2.0",
   "scales": {
     "micro": {
-      "source_experiment": "1.1.4",
-      "architecture": "multiclass",
-      "hierarchical_blend": 0.0,
+      "source_experiment": "1.2.0-G",
+      "architecture": "staged",
+      "hierarchical_variant": "D",
+      "hierarchical_blend": 1.0,
       "multi_horizon": {
-        "enabled": false
+        "enabled": true,
+        "source_experiment": "1.2.0-G",
+        "variant": "B",
+        "min_reference_event_skill": 0.0
       }
     },
     "intermediate": {
-      "source_experiment": "1.1.4",
-      "architecture": "multiclass",
-      "hierarchical_blend": 0.0,
+      "source_experiment": "1.2.0-G",
+      "architecture": "staged",
+      "hierarchical_variant": "D",
+      "hierarchical_blend": 1.0,
       "multi_horizon": {
         "enabled": true,
-        "source_experiment": "1.1.6-B",
+        "source_experiment": "1.2.0-G",
         "variant": "B",
         "min_reference_event_skill": 0.0
       }
     },
     "major": {
-      "source_experiment": "1.1.5-B",
-      "architecture": "hierarchical",
-      "hierarchical_variant": "B",
+      "source_experiment": "1.2.0-G",
+      "architecture": "staged",
+      "hierarchical_variant": "D",
+      "hierarchical_blend": 1.0,
       "multi_horizon": {
-        "enabled": false
+        "enabled": true,
+        "source_experiment": "1.2.0-G",
+        "variant": "B",
+        "min_reference_event_skill": 0.0
       }
     }
   },
@@ -36,12 +46,13 @@
     "primary_metric": "test.log_loss",
     "secondary_metric": "test.skill",
     "candidate_experiments": [
-      "1.1.2",
-      "1.1.3",
-      "1.1.4",
-      "1.1.5-B",
-      "1.1.6-A",
-      "1.1.6-B"
+      "1.2.0-A",
+      "1.2.0-B",
+      "1.2.0-C",
+      "1.2.0-D",
+      "1.2.0-E",
+      "1.2.0-F",
+      "1.2.0-G"
     ],
     "prefer_simpler_within_log_loss_delta": 0.002
   },

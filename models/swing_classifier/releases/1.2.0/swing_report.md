@@ -1,7 +1,7 @@
 # Next swing classification
 
 Swing classifier 1.2.0 on feature spec 1.0.0.
-Experiment 1.1.4: Multi-scale structural context.
+Experiment 1.2.0-G: Staged architecture integrated candidate.
 
 ## Label
 
@@ -16,16 +16,16 @@ Each scale has its own classifier. Training rows whose label window reaches the 
 
 ## micro
 
-entry timing. The reversal threshold is 1 ATR. The coverage horizon is 9 bars (the training-prefix 0.9 quantile of confirmation distance).
+entry timing. The reversal threshold is 1 ATR. The coverage horizon is 7 bars (the training-prefix 0.8 quantile of confirmation distance).
 
 | split | rows | first | last | HH | HL | LH | LL | No swing |
 | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| fit | 11297 | 2024-12-28T05:30:00Z | 2026-02-25T01:00:00Z | 0.243 | 0.204 | 0.206 | 0.247 | 0.101 |
-| validation | 1925 | 2026-02-25T01:30:00Z | 2026-05-10T21:00:00Z | 0.241 | 0.217 | 0.217 | 0.242 | 0.084 |
-| calibration | 2842 | 2026-05-11T00:00:00Z | 2026-08-26T22:30:00Z | 0.241 | 0.207 | 0.214 | 0.252 | 0.086 |
-| test | 2842 | 2026-08-27T00:00:00Z | 2026-12-12T23:00:00Z | 0.252 | 0.208 | 0.204 | 0.243 | 0.093 |
+| fit | 11983 | 2024-12-28T05:00:00Z | 2026-02-25T01:15:00Z | 0.223 | 0.192 | 0.194 | 0.227 | 0.165 |
+| validation | 2063 | 2026-02-25T02:00:00Z | 2026-05-10T22:00:00Z | 0.217 | 0.202 | 0.203 | 0.218 | 0.161 |
+| calibration | 3037 | 2026-05-11T00:00:00Z | 2026-08-26T22:30:00Z | 0.218 | 0.193 | 0.200 | 0.229 | 0.160 |
+| test | 3026 | 2026-08-27T00:00:00Z | 2026-12-12T23:00:00Z | 0.231 | 0.195 | 0.192 | 0.224 | 0.158 |
 
-Purged rows: 1 at the validation cut, 1 at the calibration cut, 2 at the test cut. Class weights are inverse frequency on the fit block, capped at 10.
+Purged rows: 1 at the validation cut, 1 at the calibration cut, 2 at the test cut. Class weights are inverse frequency on the fit block, capped at 15.
 
 Training swing-to-swing counts. Rows are the previous named relation and columns are the next one.
 
@@ -38,71 +38,71 @@ Training swing-to-swing counts. Rows are the previous named relation and columns
 
 ### Calibration
 
-Temperature 1.1017 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
+Temperature 1.1518 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
 
 | | log loss | brier | ECE |
 | --- | ---: | ---: | ---: |
-| raw | 0.6661 | 0.3807 | 0.0229 |
-| temperature | 0.6643 | 0.3797 | 0.0195 |
-| temperature and mask | 0.6594 | 0.3796 | 0.0196 |
+| raw | 0.7459 | 0.4342 | 0.0361 |
+| temperature | 0.7448 | 0.4317 | 0.0105 |
+| temperature and mask | 0.7342 | 0.4316 | 0.0153 |
 
 ### Test
 
-Accuracy 0.7308, balanced accuracy 0.6485, macro F1 0.6204.
-Log loss 0.6594 against the transition baseline 0.8989. Skill 0.2664.
+Accuracy 0.6874, balanced accuracy 0.6571, macro F1 0.6085.
+Log loss 0.7342 against the transition baseline 0.9830. Skill 0.2531.
 
 | class | precision | recall | f1 | support |
 | --- | ---: | ---: | ---: | ---: |
-| HH | 0.8220 | 0.7727 | 0.7965 | 717 |
-| HL | 0.6740 | 0.8271 | 0.7428 | 590 |
-| LH | 0.6722 | 0.8448 | 0.7487 | 580 |
-| LL | 0.7909 | 0.7829 | 0.7869 | 691 |
-| No swing | 0.1290 | 0.0152 | 0.0271 | 264 |
+| HH | 0.7909 | 0.7693 | 0.7800 | 698 |
+| HL | 0.6302 | 0.8407 | 0.7204 | 590 |
+| LH | 0.6189 | 0.8569 | 0.7187 | 580 |
+| LL | 0.7518 | 0.7894 | 0.7701 | 679 |
+| No swing | 0.3182 | 0.0292 | 0.0535 | 479 |
 
 Confusion matrix, rows are the label and columns are the prediction:
 
 | | HH | HL | LH | LL | No swing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| HH | 554 | 0 | 158 | 0 | 5 |
-| HL | 0 | 488 | 0 | 95 | 7 |
-| LH | 75 | 0 | 490 | 0 | 15 |
-| LL | 0 | 150 | 0 | 541 | 0 |
-| No swing | 45 | 86 | 81 | 48 | 4 |
+| HH | 537 | 0 | 151 | 0 | 10 |
+| HL | 0 | 496 | 0 | 88 | 6 |
+| LH | 74 | 0 | 497 | 0 | 9 |
+| LL | 0 | 138 | 0 | 536 | 5 |
+| No swing | 68 | 153 | 155 | 89 | 14 |
 
 | model | log loss | brier | accuracy | balanced accuracy | macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| classifier | 0.6594 | 0.3796 | 0.7308 | 0.6485 | 0.6204 |
-| transition baseline | 0.8989 | 0.5445 | 0.5823 | 0.5127 | 0.4870 |
+| classifier | 0.7342 | 0.4316 | 0.6874 | 0.6571 | 0.6085 |
+| transition baseline | 0.9830 | 0.5895 | 0.5430 | 0.5150 | 0.4704 |
 
 Share of split gain:
 
 | feature | gain share |
 | --- | ---: |
-| last_direction | 0.332 |
-| distance_to_same_side_pivot | 0.205 |
-| micro_last_direction | 0.040 |
-| volume_ratio_z | 0.016 |
-| active_leg_vs_previous | 0.015 |
-| active_reversal_ratio | 0.013 |
-| major_active_leg_age | 0.012 |
-| swing_magnitude_trend | 0.011 |
-| major_confirmation_progress | 0.011 |
-| spread_z | 0.010 |
-| leg_atr_roll_z | 0.010 |
-| atr_pct_z | 0.010 |
+| last_direction | 0.356 |
+| distance_to_same_side_pivot | 0.226 |
+| micro_last_direction | 0.044 |
+| active_leg_vs_previous | 0.018 |
+| volume_ratio_z | 0.017 |
+| active_reversal_ratio | 0.014 |
+| major_active_leg_age | 0.011 |
+| swing_magnitude_trend | 0.010 |
+| active_leg_velocity | 0.010 |
+| major_confirmation_progress | 0.010 |
+| spread_z | 0.009 |
+| intermediate_leg_atr | 0.009 |
 
 ## intermediate
 
-trade management. The reversal threshold is 2.5 ATR. The coverage horizon is 47 bars (the training-prefix 0.9 quantile of confirmation distance).
+trade management. The reversal threshold is 2.5 ATR. The coverage horizon is 32 bars (the training-prefix 0.8 quantile of confirmation distance).
 
 | split | rows | first | last | HH | HL | LH | LL | No swing |
 | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| fit | 2505 | 2024-12-28T14:15:00Z | 2026-02-24T04:00:00Z | 0.260 | 0.200 | 0.198 | 0.253 | 0.089 |
-| validation | 449 | 2026-02-25T05:00:00Z | 2026-05-10T20:00:00Z | 0.256 | 0.220 | 0.198 | 0.249 | 0.076 |
-| calibration | 652 | 2026-05-11T00:15:00Z | 2026-08-26T14:45:00Z | 0.245 | 0.198 | 0.207 | 0.252 | 0.098 |
-| test | 658 | 2026-08-27T05:00:00Z | 2026-12-12T21:30:00Z | 0.207 | 0.179 | 0.229 | 0.289 | 0.096 |
+| fit | 2761 | 2024-12-28T11:15:00Z | 2026-02-24T14:30:00Z | 0.221 | 0.182 | 0.180 | 0.216 | 0.202 |
+| validation | 486 | 2026-02-25T05:00:00Z | 2026-05-10T20:00:00Z | 0.230 | 0.204 | 0.183 | 0.216 | 0.167 |
+| calibration | 712 | 2026-05-11T00:15:00Z | 2026-08-26T14:45:00Z | 0.212 | 0.181 | 0.190 | 0.218 | 0.199 |
+| test | 720 | 2026-08-27T01:15:00Z | 2026-12-12T21:30:00Z | 0.178 | 0.164 | 0.211 | 0.253 | 0.194 |
 
-Purged rows: 2 at the validation cut, 1 at the calibration cut, 1 at the test cut. Class weights are inverse frequency on the fit block, capped at 10.
+Purged rows: 2 at the validation cut, 1 at the calibration cut, 1 at the test cut. Class weights are inverse frequency on the fit block, capped at 15.
 
 Training swing-to-swing counts. Rows are the previous named relation and columns are the next one.
 
@@ -115,71 +115,71 @@ Training swing-to-swing counts. Rows are the previous named relation and columns
 
 ### Calibration
 
-Temperature 1.1343 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
+Temperature 1.2598 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
 
 | | log loss | brier | ECE |
 | --- | ---: | ---: | ---: |
-| raw | 0.6166 | 0.3490 | 0.0303 |
-| temperature | 0.6267 | 0.3508 | 0.0470 |
-| temperature and mask | 0.6107 | 0.3500 | 0.0384 |
+| raw | 0.7333 | 0.4257 | 0.0283 |
+| temperature | 0.7571 | 0.4295 | 0.0652 |
+| temperature and mask | 0.7268 | 0.4274 | 0.0480 |
 
 ### Test
 
-Accuracy 0.7523, balanced accuracy 0.6737, macro F1 0.6523.
-Log loss 0.6107 against the transition baseline 0.8945. Skill 0.3173.
+Accuracy 0.6972, balanced accuracy 0.6951, macro F1 0.6334.
+Log loss 0.7268 against the transition baseline 1.0071. Skill 0.2783.
 
 | class | precision | recall | f1 | support |
 | --- | ---: | ---: | ---: | ---: |
-| HH | 0.7826 | 0.7941 | 0.7883 | 136 |
-| HL | 0.6849 | 0.8475 | 0.7576 | 118 |
-| LH | 0.7273 | 0.8477 | 0.7829 | 151 |
-| LL | 0.8424 | 0.8158 | 0.8289 | 190 |
-| No swing | 0.2857 | 0.0635 | 0.1039 | 63 |
+| HH | 0.7413 | 0.8281 | 0.7823 | 128 |
+| HL | 0.6272 | 0.8983 | 0.7387 | 118 |
+| LH | 0.6552 | 0.8750 | 0.7493 | 152 |
+| LL | 0.7895 | 0.8242 | 0.8065 | 182 |
+| No swing | 0.4667 | 0.0500 | 0.0903 | 140 |
 
 Confusion matrix, rows are the label and columns are the prediction:
 
 | | HH | HL | LH | LL | No swing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| HH | 108 | 0 | 27 | 0 | 1 |
-| HL | 0 | 100 | 0 | 15 | 3 |
-| LH | 19 | 0 | 128 | 0 | 4 |
-| LL | 0 | 33 | 0 | 155 | 2 |
-| No swing | 11 | 13 | 21 | 14 | 4 |
+| HH | 106 | 0 | 22 | 0 | 0 |
+| HL | 0 | 106 | 0 | 10 | 2 |
+| LH | 13 | 0 | 133 | 0 | 6 |
+| LL | 0 | 32 | 0 | 150 | 0 |
+| No swing | 24 | 31 | 48 | 30 | 7 |
 
 | model | log loss | brier | accuracy | balanced accuracy | macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| classifier | 0.6107 | 0.3500 | 0.7523 | 0.6737 | 0.6523 |
-| transition baseline | 0.8945 | 0.5419 | 0.5897 | 0.5142 | 0.4876 |
+| classifier | 0.7268 | 0.4274 | 0.6972 | 0.6951 | 0.6334 |
+| transition baseline | 1.0071 | 0.6049 | 0.5250 | 0.5143 | 0.4582 |
 
 Share of split gain:
 
 | feature | gain share |
 | --- | ---: |
-| last_direction | 0.279 |
-| intermediate_range_position | 0.179 |
-| distance_to_same_side_pivot | 0.086 |
-| intermediate_last_direction | 0.038 |
-| resistance_dist | 0.023 |
-| swing_magnitude_trend | 0.018 |
-| volume_ratio_z | 0.018 |
-| p_low_volatility_range | 0.015 |
+| last_direction | 0.295 |
+| intermediate_range_position | 0.215 |
+| distance_to_same_side_pivot | 0.116 |
+| intermediate_last_direction | 0.034 |
+| resistance_dist | 0.020 |
+| support_dist | 0.016 |
 | active_leg_vs_previous | 0.014 |
-| leg_atr | 0.011 |
-| p_high_volatility_range | 0.011 |
-| swing_duration_trend | 0.010 |
+| volume_ratio_z | 0.014 |
+| active_leg_velocity | 0.012 |
+| swing_magnitude_trend | 0.012 |
+| distance_major_high_atr | 0.010 |
+| distance_major_low_atr | 0.010 |
 
 ## major
 
-major trend detection. The reversal threshold is 5 ATR. The coverage horizon is 197 bars (the training-prefix 0.9 quantile of confirmation distance).
+major trend detection. The reversal threshold is 5 ATR. The coverage horizon is 136 bars (the training-prefix 0.8 quantile of confirmation distance).
 
 | split | rows | first | last | HH | HL | LH | LL | No swing |
 | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| fit | 645 | 2024-12-30T04:30:00Z | 2026-02-23T19:30:00Z | 0.264 | 0.202 | 0.188 | 0.247 | 0.101 |
-| validation | 104 | 2026-02-25T14:45:00Z | 2026-05-10T20:30:00Z | 0.365 | 0.221 | 0.115 | 0.202 | 0.096 |
-| calibration | 164 | 2026-05-11T03:00:00Z | 2026-08-24T11:30:00Z | 0.244 | 0.183 | 0.195 | 0.250 | 0.128 |
-| test | 135 | 2026-08-27T08:00:00Z | 2026-12-11T14:30:00Z | 0.230 | 0.170 | 0.230 | 0.244 | 0.126 |
+| fit | 695 | 2024-12-29T13:15:00Z | 2026-02-23T19:30:00Z | 0.230 | 0.187 | 0.174 | 0.216 | 0.193 |
+| validation | 114 | 2026-02-25T14:45:00Z | 2026-05-10T20:30:00Z | 0.298 | 0.202 | 0.105 | 0.175 | 0.219 |
+| calibration | 179 | 2026-05-11T03:00:00Z | 2026-08-25T09:45:00Z | 0.218 | 0.168 | 0.179 | 0.218 | 0.218 |
+| test | 153 | 2026-08-27T08:00:00Z | 2026-12-11T14:30:00Z | 0.176 | 0.150 | 0.203 | 0.209 | 0.261 |
 
-Purged rows: 1 at the validation cut, 2 at the calibration cut, 1 at the test cut. Class weights are inverse frequency on the fit block, capped at 10.
+Purged rows: 1 at the validation cut, 2 at the calibration cut, 1 at the test cut. Class weights are inverse frequency on the fit block, capped at 15.
 
 Training swing-to-swing counts. Rows are the previous named relation and columns are the next one.
 
@@ -192,58 +192,58 @@ Training swing-to-swing counts. Rows are the previous named relation and columns
 
 ### Calibration
 
-Temperature 1.0935 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
+Temperature 1.1263 was fit on the calibration block, with the legal-transition mask inside the loss. The table is the test block, scored once with that temperature.
 
 | | log loss | brier | ECE |
 | --- | ---: | ---: | ---: |
-| raw | 0.9258 | 0.5100 | 0.1370 |
-| temperature | 0.9134 | 0.5038 | 0.0867 |
-| temperature and mask | 0.8801 | 0.5054 | 0.0961 |
+| raw | 1.0774 | 0.6245 | 0.1573 |
+| temperature | 1.0570 | 0.6094 | 0.1065 |
+| temperature and mask | 1.0098 | 0.6109 | 0.1402 |
 
 ### Test
 
-Accuracy 0.6519, balanced accuracy 0.6067, macro F1 0.5785.
-Log loss 0.8801 against the transition baseline 0.9945. Skill 0.1151.
+Accuracy 0.5490, balanced accuracy 0.5952, macro F1 0.5185.
+Log loss 1.0098 against the transition baseline 1.1123. Skill 0.0922.
 
 | class | precision | recall | f1 | support |
 | --- | ---: | ---: | ---: | ---: |
-| HH | 0.7273 | 0.7742 | 0.7500 | 31 |
-| HL | 0.5429 | 0.8261 | 0.6552 | 23 |
-| LH | 0.7000 | 0.6774 | 0.6885 | 31 |
-| LL | 0.7188 | 0.6970 | 0.7077 | 33 |
-| No swing | 0.2000 | 0.0588 | 0.0909 | 17 |
+| HH | 0.5588 | 0.7037 | 0.6230 | 27 |
+| HL | 0.4634 | 0.8261 | 0.5938 | 23 |
+| LH | 0.6176 | 0.6774 | 0.6462 | 31 |
+| LL | 0.5750 | 0.7188 | 0.6389 | 32 |
+| No swing | 0.5000 | 0.0500 | 0.0909 | 40 |
 
 Confusion matrix, rows are the label and columns are the prediction:
 
 | | HH | HL | LH | LL | No swing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| HH | 24 | 0 | 7 | 0 | 0 |
+| HH | 19 | 0 | 8 | 0 | 0 |
 | HL | 0 | 19 | 0 | 3 | 1 |
-| LH | 8 | 0 | 21 | 0 | 2 |
-| LL | 0 | 9 | 0 | 23 | 1 |
-| No swing | 1 | 7 | 2 | 6 | 1 |
+| LH | 9 | 0 | 21 | 0 | 1 |
+| LL | 0 | 9 | 0 | 23 | 0 |
+| No swing | 6 | 13 | 5 | 14 | 2 |
 
 | model | log loss | brier | accuracy | balanced accuracy | macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| classifier | 0.8801 | 0.5054 | 0.6519 | 0.6067 | 0.5785 |
-| transition baseline | 0.9945 | 0.6160 | 0.4444 | 0.4013 | 0.3729 |
+| classifier | 1.0098 | 0.6109 | 0.5490 | 0.5952 | 0.5185 |
+| transition baseline | 1.1123 | 0.6781 | 0.3791 | 0.4041 | 0.3437 |
 
 Share of split gain:
 
 | feature | gain share |
 | --- | ---: |
-| last_direction | 0.182 |
-| distance_major_low_atr | 0.130 |
-| distance_to_same_side_pivot | 0.106 |
-| distance_major_high_atr | 0.102 |
-| resistance_dist_z | 0.030 |
-| major_last_direction | 0.029 |
-| major_range_position | 0.027 |
-| active_leg_vs_previous | 0.021 |
-| intermediate_range_position | 0.019 |
-| intermediate_confirmation_progress | 0.018 |
-| micro_confirmation_progress | 0.014 |
-| micro_leg_atr | 0.014 |
+| last_direction | 0.214 |
+| distance_major_low_atr | 0.148 |
+| distance_major_high_atr | 0.129 |
+| major_range_position | 0.106 |
+| distance_to_same_side_pivot | 0.074 |
+| resistance_dist_z | 0.034 |
+| major_last_direction | 0.026 |
+| active_leg_vs_previous | 0.019 |
+| macd_hist_z | 0.015 |
+| rsi_z | 0.014 |
+| structure_retracement | 0.013 |
+| leg_atr_roll_z | 0.012 |
 
 ## Validation gate
 
@@ -251,9 +251,9 @@ Positive out-of-sample probability skill relative to the conditional swing-trans
 
 | scale | model log loss | baseline log loss | skill |
 | --- | ---: | ---: | ---: |
-| micro | 0.6594 | 0.8989 | 0.2664 |
-| intermediate | 0.6107 | 0.8945 | 0.3173 |
-| major | 0.8801 | 0.9945 | 0.1151 |
+| micro | 0.7342 | 0.9830 | 0.2531 |
+| intermediate | 0.7268 | 1.0071 | 0.2783 |
+| major | 1.0098 | 1.1123 | 0.0922 |
 
 The gate passes.
 
@@ -263,8 +263,8 @@ intermediate at 2026-12-12T21:30:00Z. The last confirmed relation is HL.
 
 | event | probability |
 | --- | ---: |
-| HH | 28% |
+| HH | 24% |
 | HL | 0% |
-| LH | 64% |
+| LH | 59% |
 | LL | 0% |
-| No swing | 7% |
+| No swing | 17% |

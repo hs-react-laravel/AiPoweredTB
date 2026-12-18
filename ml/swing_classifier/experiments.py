@@ -384,7 +384,7 @@ def _research_gate_cli(args: argparse.Namespace) -> None:
             result = evaluate_research_gate(payload)
     else:
         report = load_evaluation_report(path)
-        result = report.get("research_gate") or evaluate_research_gate(report)
+        result = evaluate_research_gate(report)
     print(summarize_research_gate(result))
 
 

@@ -241,7 +241,7 @@
       "multi_horizon_integration_report": true
     },
     "1.2.0": {
-      "title": "Production release assembly (see configs/swing_classifier/release_1_2_0.json)",
+      "title": "Production release assembly from 1.2.0-G (see release_1_2_0.json)",
       "training_days": 720,
       "event_sampling": true,
       "active_development": true,

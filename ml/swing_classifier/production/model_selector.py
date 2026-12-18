@@ -84,6 +84,15 @@ def assemble_release(
     policy = data.get("selection_policy") or {}
     candidates = policy.get("candidate_experiments") or []
     tolerance = float(policy.get("prefer_simpler_within_log_loss_delta", 0.002))
+    unified_source = data.get("unified_source_experiment")
+    if not unified_source:
+        source_ids = {
+            str(spec.get("source_experiment"))
+            for spec in (data.get("scales") or {}).values()
+            if spec.get("source_experiment")
+        }
+        if len(source_ids) == 1:
+            unified_source = next(iter(source_ids))
 
     manifest: dict[str, Any] = {
         "model_version": RELEASE_VERSION,
@@ -107,11 +116,13 @@ def assemble_release(
         if not source_dir.is_dir():
             raise FileNotFoundError(f"missing experiment directory {source_dir}")
 
-        hierarchical = scale_spec.get("architecture") == "hierarchical" or bool(
-            (json.loads((source_dir / "swing.json").read_text())["swing_params"].get("hierarchical"))
-            and scale_name == "major"
+        architecture = str(scale_spec.get("architecture", "multiclass"))
+        source_payload = json.loads((source_dir / "swing.json").read_text(encoding="utf-8"))
+        hierarchical = architecture in ("hierarchical", "staged") or bool(
+            source_payload.get("swing_params", {}).get("hierarchical")
+            and architecture != "multiclass"
         )
-        if scale_spec.get("architecture") == "multiclass":
+        if architecture == "multiclass":
             hierarchical = False
 
         for name in _scale_model_files(source_dir, scale_name, hierarchical=hierarchical):
@@ -126,7 +137,8 @@ def assemble_release(
             min_skill = float(mh_spec.get("min_reference_event_skill", 0.0))
             mh_candidate = load_scale_candidate(exp_root / str(mh_source), scale_name)
             skill = (mh_candidate.multi_horizon_ref_skill if mh_candidate else None) or float("-inf")
-            if skill >= min_skill:
+            force_unified_mh = unified_source is not None and str(mh_source) == str(unified_source)
+            if skill >= min_skill or force_unified_mh:
                 copied = _copy_multi_horizon_for_scale(exp_root / str(mh_source), out, scale_name)
                 if copied:
                     merged_mh.update(copied)
@@ -141,7 +153,9 @@ def assemble_release(
         candidate_row: ScaleCandidate | None = load_scale_candidate(source_dir, scale_name)
         manifest["scales"][scale_name] = {
             "source_experiment": source_id,
-            "architecture": scale_spec.get("architecture", "multiclass"),
+            "architecture": architecture,
+            "hierarchical_variant": scale_spec.get("hierarchical_variant")
+            or source_payload.get("swing_params", {}).get("hierarchical_variant"),
             "hierarchical_blend": scale_spec.get("hierarchical_blend"),
             "multi_horizon": mh_entry,
             "reference_metrics": (
@@ -155,28 +169,34 @@ def assemble_release(
             ),
         }
 
-        swing_path = source_dir / "swing.json"
-        payload = json.loads(swing_path.read_text(encoding="utf-8"))
-        if base_payload is None:
-            base_payload = payload
+        if base_payload is None and not unified_source:
+            base_payload = json.loads((source_dir / "swing.json").read_text(encoding="utf-8"))
+
+    if base_payload is None and unified_source:
+        unified_dir = exp_root / str(unified_source)
+        if not unified_dir.is_dir():
+            raise FileNotFoundError(f"missing unified experiment directory {unified_dir}")
+        base_payload = json.loads((unified_dir / "swing.json").read_text(encoding="utf-8"))
 
     if base_payload is None:
         raise RuntimeError("release assembly did not load a base swing.json")
 
-    major_source = manifest["scales"].get("major", {}).get("source_experiment")
-    if major_source:
-        major_payload = json.loads((exp_root / major_source / "swing.json").read_text(encoding="utf-8"))
-        for key in (
-            "event_iterations",
-            "shape_iterations",
-            "hierarchical_temperatures",
-            "hierarchical_blend",
-        ):
-            if key in major_payload:
-                base_payload[key] = major_payload[key]
-        base_payload["temperatures"]["major"] = major_payload["temperatures"]["major"]
-        base_payload["iterations"]["major"] = major_payload["iterations"]["major"]
-        base_payload["horizons"]["major"] = major_payload["horizons"]["major"]
+    if not unified_source:
+        major_source = manifest["scales"].get("major", {}).get("source_experiment")
+        if major_source:
+            major_payload = json.loads((exp_root / major_source / "swing.json").read_text(encoding="utf-8"))
+            for key in (
+                "event_iterations",
+                "shape_iterations",
+                "hierarchical_temperatures",
+                "hierarchical_blend",
+                "staged_head_calibrators",
+            ):
+                if key in major_payload:
+                    base_payload[key] = major_payload[key]
+            base_payload["temperatures"]["major"] = major_payload["temperatures"]["major"]
+            base_payload["iterations"]["major"] = major_payload["iterations"]["major"]
+            base_payload["horizons"]["major"] = major_payload["horizons"]["major"]
 
     # Per-scale blend overrides from spec.
     blend = dict(base_payload.get("hierarchical_blend") or {})
@@ -187,13 +207,18 @@ def assemble_release(
 
     swing_params = dict(base_payload.get("swing_params") or {})
     swing_params["experiment_id"] = RELEASE_VERSION
+    variant_override = None
+    for scale_spec in (data.get("scales") or {}).values():
+        if scale_spec.get("hierarchical_variant"):
+            variant_override = str(scale_spec["hierarchical_variant"])
+            break
     swing_params["hierarchical"] = True
-    swing_params["hierarchical_variant"] = "B"
+    swing_params["hierarchical_variant"] = variant_override or swing_params.get("hierarchical_variant", "B")
     swing_params["multi_horizon_event"] = bool(merged_mh)
     swing_params["multi_horizon_variant"] = (
         (data.get("scales", {}).get("intermediate", {}).get("multi_horizon") or {}).get("variant", "B")
         if merged_mh
-        else "A"
+        else swing_params.get("multi_horizon_variant", "A")
     )
     base_payload["swing_params"] = swing_params
     base_payload["release_manifest"] = manifest
@@ -201,6 +226,10 @@ def assemble_release(
 
     if merged_mh:
         (out / "multi_horizon.json").write_text(json.dumps(merged_mh, indent=2) + "\n", encoding="utf-8")
+    elif unified_source:
+        mh_path = exp_root / str(unified_source) / "multi_horizon.json"
+        if mh_path.is_file():
+            shutil.copy2(mh_path, out / "multi_horizon.json")
 
     # Attach development reports for traceability (not walk-forward holdout).
     assembly_meta = {

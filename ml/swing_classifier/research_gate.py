@@ -319,5 +319,8 @@ def summarize_research_gate(result: dict[str, Any]) -> str:
         value_s = f"{float(value):.4f}" if value is not None and np.isfinite(float(value)) else "n/a"
         target_s = f"{float(row['target']):.4f}"
         detail = f" ({row['detail']})" if row.get("detail") else ""
-        lines.append(f"  [{mark}] {row['scale']} {row['group']}/{row['metric']}: {value_s} vs {target_s}{detail}")
+        group = row.get("group", "combined")
+        metric = row.get("metric", "?")
+        scale = row.get("scale", "?")
+        lines.append(f"  [{mark}] {scale} {group}/{metric}: {value_s} vs {target_s}{detail}")
     return "\n".join(lines)
