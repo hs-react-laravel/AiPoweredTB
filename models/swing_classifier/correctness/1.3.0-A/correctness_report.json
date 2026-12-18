@@ -1,0 +1,177 @@
+{
+  "lineage": "1.3.0-A",
+  "title": "Correctness and reproducibility",
+  "passed": true,
+  "experiments": [
+    {
+      "experiment_id": "1.3.0-A0",
+      "passed": true,
+      "checks": [
+        {
+          "name": "hierarchical temperature then legal mask",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "blended probabilities sum to 1",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "micro train/inference probabilities",
+          "passed": true,
+          "detail": "max_abs_diff=0.00e+00"
+        },
+        {
+          "name": "save/load inference stability",
+          "passed": true,
+          "detail": "max_abs_diff=0.00e+00"
+        },
+        {
+          "name": "scoring helper matches predict",
+          "passed": true,
+          "detail": "max_abs_diff=0.00e+00"
+        }
+      ]
+    },
+    {
+      "experiment_id": "1.3.0-A1",
+      "passed": true,
+      "checks": [
+        {
+          "name": "micro test log_loss frozen",
+          "passed": true,
+          "detail": "actual=0.7342280221519384 expected=0.7342280221519384"
+        },
+        {
+          "name": "micro test skill frozen",
+          "passed": true,
+          "detail": "actual=0.2530912832923975 expected=0.2530912832923975"
+        },
+        {
+          "name": "intermediate test log_loss frozen",
+          "passed": true,
+          "detail": "actual=0.7268239387151005 expected=0.7268239387151005"
+        },
+        {
+          "name": "intermediate test skill frozen",
+          "passed": true,
+          "detail": "actual=0.27832785578521746 expected=0.27832785578521746"
+        },
+        {
+          "name": "major test log_loss frozen",
+          "passed": true,
+          "detail": "actual=1.0097645922391751 expected=1.0097645922391751"
+        },
+        {
+          "name": "major test skill frozen",
+          "passed": true,
+          "detail": "actual=0.09219039614344005 expected=0.09219039614344005"
+        },
+        {
+          "name": "micro release sources 1.2.0-G",
+          "passed": true,
+          "detail": "source_experiment=1.2.0-G"
+        },
+        {
+          "name": "intermediate release sources 1.2.0-G",
+          "passed": true,
+          "detail": "source_experiment=1.2.0-G"
+        },
+        {
+          "name": "major release sources 1.2.0-G",
+          "passed": true,
+          "detail": "source_experiment=1.2.0-G"
+        }
+      ]
+    },
+    {
+      "experiment_id": "1.3.0-A2",
+      "passed": true,
+      "checks": [
+        {
+          "name": "prefix features stable under future candles",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "next_type absent from point-in-time frame",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "equal pivot row left unlabeled",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "horizon quiet becomes no_swing",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "right-censored or unconfirmed tail unlabeled",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "experiment_id": "1.3.0-A3",
+      "passed": true,
+      "checks": [
+        {
+          "name": "structure cache invalidates on candle change",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "swing-events cache round trip",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "feature spec change changes fingerprint",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "regime path change changes fingerprint",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "experiment_id": "1.3.0-A4",
+      "passed": true,
+      "checks": [
+        {
+          "name": "micro purged_train_rows",
+          "passed": true,
+          "detail": "purged_train=1"
+        },
+        {
+          "name": "micro fit before validation",
+          "passed": true,
+          "detail": "max_label_end=600 first_validation=622"
+        },
+        {
+          "name": "micro calibration before test",
+          "passed": true,
+          "detail": "cal_max_label_end=870 test_first=892"
+        },
+        {
+          "name": "micro test_rows",
+          "passed": true,
+          "detail": "rows=13"
+        }
+      ],
+      "series_rows": 1100
+    }
+  ],
+  "acceptance_gate": {
+    "require_all_experiments": true,
+    "message": "All correctness tests must pass before running model optimization"
+  }
+}

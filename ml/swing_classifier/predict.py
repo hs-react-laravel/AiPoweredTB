@@ -15,20 +15,14 @@ import numpy as np
 import pandas as pd
 
 from features.spec import FeatureParams, spec_version
-from ml.swing_classifier.calibrate import CLASSES, DISPLAY_NAMES, SwingError, apply_temperature, legal_mask
+from ml.swing_classifier.calibrate import CLASSES, DISPLAY_NAMES, SwingError
 from ml.swing_classifier.features import add_maturity_features, regime_matrix
 from ml.swing_classifier.features_contract import (
     BASE_SCALE_COLUMNS,
     DEFAULT_FEATURE_COLUMNS,
     classifier_feature_columns,
 )
-from ml.swing_classifier.hierarchical import (
-    binary_two_column,
-    blend_probabilities,
-    combine_hierarchical,
-    hierarchical_probabilities_staged,
-    hierarchical_probabilities_v2,
-)
+from ml.swing_classifier.scoring import compute_scale_probabilities
 from ml.swing_events import attach_prediction_sampling, event_config_from_swing_params
 from structure.active_development import ACTIVE_DEVELOPMENT_COLUMNS
 
@@ -130,70 +124,12 @@ class SwingClassifier:
             probabilities = np.full((len(frame), len(CLASSES)), np.nan)
             if score.any():
                 direction = frame.loc[score, "last_direction"].to_numpy(dtype=np.float64)
-                raw = np.asarray(
-                    self.boosters[name].predict(matrix[score], num_iteration=self.iterations[name]),
-                    dtype=np.float64,
+                probabilities[score] = compute_scale_probabilities(
+                    self,
+                    name,
+                    matrix[score],
+                    direction,
                 )
-                scaled = apply_temperature(raw, self.temperatures[name])
-                flat = legal_mask(scaled, direction)
-                blend_weight = float(self.hierarchical_blend.get(name, 0.0))
-                event_model = self.event_boosters.get(name)
-                shape_model = self.shape_boosters.get(name)
-                variant = getattr(self.swing_params, "hierarchical_variant", "legacy")
-                hierarchical_matrix = None
-                if event_model is not None and variant == "D" and blend_weight > 0:
-                    direction_model = self.shape_boosters.get(name)
-                    if direction_model is not None:
-                        from ml.swing_classifier.binary_calibration import calibrator_from_dict
-
-                        cal = self.staged_head_calibrators.get(name) or {}
-                        raw_hier, _, _ = hierarchical_probabilities_staged(
-                            event_model,
-                            self.event_iterations[name],
-                            direction_model,
-                            self.shape_iterations.get(name) or 1,
-                            matrix[score],
-                            direction,
-                            event_calibrator=calibrator_from_dict(cal.get("event")),
-                            direction_calibrator=calibrator_from_dict(cal.get("direction")),
-                        )
-                        temperature = float(self.hierarchical_temperatures.get(name, 1.0))
-                        hierarchical_matrix = apply_temperature(raw_hier, temperature)
-                elif event_model is not None and variant in ("B", "C") and blend_weight > 0:
-                    split_relations = variant == "C"
-                    raw_hier, _, _ = hierarchical_probabilities_v2(
-                        event_model,
-                        self.event_iterations[name],
-                        shape_model,
-                        self.shape_iterations.get(name),
-                        self.relation_high_boosters.get(name),
-                        self.relation_high_iterations.get(name),
-                        self.relation_low_boosters.get(name),
-                        self.relation_low_iterations.get(name),
-                        matrix[score],
-                        direction,
-                        split_relations=split_relations,
-                    )
-                    temperature = float(self.hierarchical_temperatures.get(name, 1.0))
-                    hierarchical_matrix = apply_temperature(raw_hier, temperature)
-                elif event_model is not None and shape_model is not None and blend_weight > 0:
-                    event_raw = binary_two_column(
-                        event_model.predict(matrix[score], num_iteration=self.event_iterations[name])
-                    )
-                    shape_raw = binary_two_column(
-                        shape_model.predict(matrix[score], num_iteration=self.shape_iterations[name])
-                    )
-                    temperature = float(self.hierarchical_temperatures.get(name, 1.0))
-                    hierarchical_matrix = combine_hierarchical(
-                        apply_temperature(event_raw, temperature),
-                        apply_temperature(shape_raw, temperature),
-                        direction,
-                    )
-                    hierarchical_matrix = legal_mask(hierarchical_matrix, direction)
-                if hierarchical_matrix is not None:
-                    probabilities[score] = blend_probabilities(flat, hierarchical_matrix, blend_weight)
-                else:
-                    probabilities[score] = flat
             chosen = np.array([""] * len(frame), dtype=object)
             if score.any():
                 chosen[score] = np.asarray(CLASSES, dtype=object)[np.argmax(probabilities[score], axis=1)]

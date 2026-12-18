@@ -361,6 +361,7 @@ def train_swing_classifier(
     hierarchical_blend: dict[str, float] = {}
     staged_head_calibrators: dict[str, dict] = {}
     multi_horizon_artifacts: dict[str, dict] = {}
+    evaluation_parity: dict[str, dict] = {}
     for name in swing_params.scales:
         runtime = scale_runtimes[name] if scale_runtimes is not None else None
         frame, clock = attach_scale(
@@ -399,6 +400,7 @@ def train_swing_classifier(
         if trained.get("multi_horizon"):
             multi_horizon_artifacts[name] = trained["multi_horizon"]["artifacts"]
         scale_reports.append(trained["report"])
+        evaluation_parity[name] = trained["evaluation_parity"]
         if example is None or name == "intermediate":
             example = trained["example"]
     classifier = SwingClassifier(
@@ -423,6 +425,7 @@ def train_swing_classifier(
         feature_columns=feature_names,
         multi_horizon_artifacts=multi_horizon_artifacts,
     )
+    classifier.evaluation_parity = evaluation_parity
     gate_rows = [
         {
             "scale": scale["name"],
@@ -1058,6 +1061,10 @@ def _train_scale(
         "horizon": horizon,
         "report": report,
         "example": example,
+        "evaluation_parity": {
+            "bar_index": labeled.loc[masks["test"], "bar_index"].to_numpy(dtype=np.int64),
+            "probabilities": np.asarray(final_test, dtype=np.float64).copy(),
+        },
     }
     if hierarchical_payload:
         payload.update(

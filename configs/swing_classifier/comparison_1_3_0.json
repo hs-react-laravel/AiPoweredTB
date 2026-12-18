@@ -1,0 +1,32 @@
+{
+  "version": "1.3.0-A4",
+  "title": "Fixed comparison dataset for correctness gates",
+  "symbol": "BTCUSDT",
+  "timeframe": "15m",
+  "candles": {
+    "generator": "synthetic_market",
+    "count": 1100,
+    "seed": 2,
+    "start_open_time_ms": 1577750400000,
+    "step_ms": 900000
+  },
+  "train": {
+    "scales": ["micro"],
+    "coverage_quantile": 0.6,
+    "train_fraction": 0.6,
+    "calibration_fraction": 0.2,
+    "n_estimators": 30,
+    "learning_rate": 0.1,
+    "num_leaves": 15,
+    "min_child_samples": 5,
+    "early_stopping_rounds": 8
+  },
+  "split_expectations": {
+    "micro": {
+      "require_purged_train_rows": true,
+      "fit_max_label_end_lt_validation_first_bar": true,
+      "calibration_max_label_end_lt_test_first_bar": true,
+      "test_rows_min": 1
+    }
+  }
+}

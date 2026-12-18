@@ -29,6 +29,9 @@ _DEFAULT_MANIFEST = Path(__file__).resolve().parents[2] / "configs" / "swing_cla
 _LINEAGE_MANIFEST = (
     Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "experiments_1_2_0_lineage.json"
 )
+_CORRECTNESS_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "configs" / "swing_classifier" / "correctness_1_3_0.json"
+)
 _USE_MANIFEST_REGIME = object()
 
 _SWING_PARAM_KEYS = frozenset(
@@ -475,6 +478,20 @@ def main(argv: list[str] | None = None) -> None:
     lineage_compare.add_argument("--allow-missing", action="store_true")
     lineage_compare.set_defaults(command="compare-lineage")
 
+    correctness_list = sub.add_parser("correctness-list", help="List 1.3.0-A correctness experiment ids")
+    correctness_list.set_defaults(command="correctness-list")
+
+    correctness_run = sub.add_parser("correctness-run", help="Run one 1.3.0-A correctness experiment")
+    correctness_run.add_argument("experiment", help="Correctness id, e.g. 1.3.0-A0")
+    correctness_run.set_defaults(command="correctness-run")
+
+    correctness_gate = sub.add_parser(
+        "correctness-gate",
+        help="Run the full 1.3.0-A acceptance gate (blocks optimization until all pass)",
+    )
+    correctness_gate.add_argument("--no-write", action="store_true", help="Skip writing correctness_report.json")
+    correctness_gate.set_defaults(command="correctness-gate")
+
     args = parser.parse_args(argv)
     if args.command == "list":
         print(list_experiments())
@@ -490,6 +507,27 @@ def main(argv: list[str] | None = None) -> None:
         _research_gate_cli(args)
     elif args.command == "compare-lineage":
         _compare_lineage_cli(args)
+    elif args.command == "correctness-list":
+        from ml.swing_classifier.correctness.manifest import load_correctness_manifest
+
+        data = load_correctness_manifest(_CORRECTNESS_MANIFEST)
+        for exp_id in data.get("experiment_ids") or []:
+            spec = (data.get("experiments") or {}).get(exp_id, {})
+            print(f"  {exp_id}  {spec.get('task', '')}")
+    elif args.command == "correctness-run":
+        from ml.swing_classifier.correctness.gate import run_correctness_experiment, summarize_gate
+
+        result = run_correctness_experiment(args.experiment)
+        print(summarize_gate({"passed": result.get("passed"), "experiments": [result]}))
+        if not result.get("passed"):
+            raise SystemExit(1)
+    elif args.command == "correctness-gate":
+        from ml.swing_classifier.correctness.gate import run_acceptance_gate, summarize_gate
+
+        report = run_acceptance_gate(write_report=not args.no_write)
+        print(summarize_gate(report))
+        if not report.get("passed"):
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

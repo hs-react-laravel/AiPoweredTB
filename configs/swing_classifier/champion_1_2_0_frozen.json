@@ -1,0 +1,25 @@
+{
+  "version": "1.2.0",
+  "source_experiment": "1.2.0-G",
+  "release_dir": "models/swing_classifier/releases/1.2.0",
+  "frozen_at_utc": "2026-12-18T15:36:40Z",
+  "report_path": "models/swing_classifier/releases/1.2.0/swing_report.json",
+  "metrics": {
+    "micro": {
+      "test_log_loss": 0.7342280221519384,
+      "test_skill": 0.2530912832923975
+    },
+    "intermediate": {
+      "test_log_loss": 0.7268239387151005,
+      "test_skill": 0.27832785578521746
+    },
+    "major": {
+      "test_log_loss": 1.0097645922391751,
+      "test_skill": 0.09219039614344005
+    }
+  },
+  "tolerance": {
+    "log_loss_abs": 1e-9,
+    "skill_abs": 1e-9
+  }
+}
