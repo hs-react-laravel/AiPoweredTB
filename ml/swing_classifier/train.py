@@ -492,8 +492,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--days",
         type=int,
-        choices=(90, 180, 360),
-        help="Use only the most recent N calendar days of stored candles",
+        metavar="N",
+        help="Use only the most recent N calendar days of stored candles (e.g. 90, 180, 360, 720)",
     )
     args = parser.parse_args(argv)
     store = FeatureStore(args.root)

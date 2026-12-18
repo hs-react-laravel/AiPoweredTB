@@ -654,7 +654,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--days",
         type=int,
-        choices=(90, 180, 360),
+        choices=(90, 180, 360, 720),
         help="Use only the most recent N days of historical candles",
     )
     parser.add_argument(

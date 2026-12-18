@@ -105,35 +105,39 @@
     "major"
   ],
   "temperatures": {
-    "micro": 1.1517903814728756,
+    "micro": 1.1180817833098482,
     "intermediate": 1.0378852387070594,
-    "major": 9.925000000000002
+    "major": 0.9143083494231748
   },
   "iterations": {
-    "micro": 75,
-    "intermediate": 205,
-    "major": 1
+    "micro": 126,
+    "intermediate": 86,
+    "major": 103
   },
   "horizons": {
-    "micro": 10,
-    "intermediate": 49,
-    "major": 170
+    "micro": 9,
+    "intermediate": 47,
+    "major": 197
   },
   "event_iterations": {
     "micro": 133,
-    "intermediate": 129
+    "intermediate": 133,
+    "major": 133
   },
   "shape_iterations": {
     "micro": 108,
-    "intermediate": 126
+    "intermediate": 98,
+    "major": 127
   },
   "hierarchical_temperatures": {
-    "micro": 1.4192163908865953,
-    "intermediate": 1.178100314044591
+    "micro": 1.1956402690924013,
+    "intermediate": 1.0072088277107916,
+    "major": 0.8807762583685352
   },
   "hierarchical_blend": {
     "micro": 0.0,
-    "intermediate": 0.0
+    "intermediate": 0.0,
+    "major": 0.25
   },
   "probability": "temperature-scaled class probability after the legal transition mask"
 }
